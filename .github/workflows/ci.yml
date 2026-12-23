@@ -169,3 +169,29 @@ jobs:
           tags: cloudcrate-${{ matrix.name }}:ci
           cache-from: type=gha,scope=ci-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=ci-${{ matrix.name }}
+
+  publish:
+    name: Publish images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - backend
+      - frontend
+      - helm
+      - infrastructure
+      - ansible
+      - container-images
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-images.yml
+    secrets: inherit
+
+  deploy:
+    name: Deploy to existing cluster
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDRATE_AUTO_DEPLOY_ENABLED == 'true'
+    needs:
+      - publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

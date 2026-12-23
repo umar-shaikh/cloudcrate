@@ -74,13 +74,14 @@ See [ci-cd.md](ci-cd.md) for full details.
 ./scripts/verify-security.sh
 ```
 
-- CI runs on pull requests and pushes to `main`; backend, frontend, Helm, Terraform, Ansible and image builds must pass before merge. The Helm job also runs the offline security checks.
+- CI runs on pull requests and pushes to `main`; backend, frontend, Helm, Terraform, Ansible and image builds must pass before merge. The Helm job also runs the offline security checks. On `main`, a successful CI run calls image publishing and then deployment when automatic CD is enabled.
 - For TLS deployments, set `config.auth.cookieSecurePolicy=Always` (or `CloudCrate__Auth__CookieSecurePolicy=Always`) and keep the API internal behind nginx/ClusterIP; see [security-review.md](security-review.md).
-- `main` pushes and `v*.*.*` tags publish `ghcr.io/<owner>/cloudcrate-api`, `-worker`, `-dashboard` images tagged by branch/tag, `sha-<short>` and `latest` on the default branch. Prefer `sha-*` tags for deployments.
-- To deploy to an existing approved cluster, configure the `azure-test` environment secrets (`KUBECONFIG_B64`, `CLOUDRATE_OPERATOR_KEY_HASH`, `CLOUDRATE_POSTGRES_PASSWORD`; optional connection string/GHCR pull secrets), then dispatch `Deploy to existing cluster` with dashboard/environment domains and image tag. If the NSG restricts API access, use an approved self-hosted runner or manual Helm deployment from `docs/kubernetes.md`.
-- The Deploy workflow does not create or modify Azure infrastructure. If a rollout fails, inspect `kubectl -n cloudcrate get pods,pvc,ingress` and `helm -n cloudcrate history cloudcrate`, then redeploy an older `sha-*` tag or roll back with Helm from an administrator workstation.
+- `main` pushes, `v*.*.*` tags and manual publish dispatch publish `ghcr.io/<owner>/cloudcrate-api`, `-worker`, `-dashboard` images tagged by branch/tag, `sha-<short>` and `latest` on the default branch. Automatic deployments use the `sha-*` tag for the triggering commit.
+- Automatic CD requires a manually provisioned cluster and repository configuration: `azure-test` environment secrets (`KUBECONFIG_B64`, `CLOUDRATE_OPERATOR_KEY_HASH`, `CLOUDRATE_POSTGRES_PASSWORD`; optional connection string/GHCR pull secrets), variables (`CLOUDRATE_AUTO_DEPLOY_ENABLED=true`, `CLOUDRATE_DASHBOARD_HOST`, `CLOUDRATE_ENVIRONMENT_BASE_DOMAIN`, and `CLOUDRATE_DEPLOY_RUNNER=self-hosted` or a reachable runner label), and a running self-hosted/custom runner with access to port 6443. Remove required reviewers on `azure-test` for unattended runs; keep them for approval-gated runs.
+- Pushing to `main` then runs CI -> publish images -> deploy `sha-<short>`. Tag pushes publish images only. Manual dispatch of `Deploy to existing cluster` remains available with the same secrets/variables and optional input overrides.
+- The Deploy workflow does not create or modify Azure infrastructure. If a rollout fails, inspect `kubectl -n cloudcrate get pods,pvc,ingress` and `helm -n cloudcrate history cloudcrate`, then push a fix, redeploy an older `sha-*` tag manually, or roll back with Helm from an administrator workstation.
 - GHCR packages are private by default: make them public or provide `GHCR_PULL_USERNAME`/`GHCR_PULL_TOKEN` so the workflow creates the `ghcr-pull` Secret. The cluster still needs a StorageClass/provisioner for PostgreSQL and DataProtection claims.
-- No automatic deployment occurs on push; environment protection/reviewers and the manual dispatch are the approval gate.
+- Automatic deployment is skipped while `CLOUDRATE_AUTO_DEPLOY_ENABLED` is unset or `false`. Once enabled, it fails if Azure is deleted or `KUBECONFIG_B64` is stale until the cluster is manually provisioned again.
 
 ## Planned production topics
 

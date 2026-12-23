@@ -68,9 +68,9 @@
 ## CI/CD topology
 
 - GitHub Actions CI (`ci.yml`) validates backend unit/PostgreSQL integration tests, frontend tests/build/formatting, Helm rendering and workflow policy, offline Terraform validation/tests, Ansible syntax and Buildx image builds without pushing.
-- Image publishing (`publish-images.yml`) pushes API, worker and dashboard images to GHCR on `main`, release tags or manual dispatch, using branch/tag/SHA/`latest` tags and `linux/amd64` builds with `GITHUB_TOKEN` package permission.
-- Deployment (`deploy.yml`) is manual `workflow_dispatch` under the protected `azure-test` environment. It decodes a kubeconfig Secret, creates/updates the namespace and application Secret, optionally installs ingress-nginx and runs `helm upgrade --install` against an existing cluster. It contains no Terraform or Azure provisioning steps.
-- No automatic push deployment or Azure credentials are configured in workflows; network access from the runner to the cluster API is an explicit prerequisite (GitHub-hosted or self-hosted runner).
+- Image publishing (`publish-images.yml`) is called by CI after all `main` checks pass, and also runs on `v*.*.*` tags or manual dispatch. It pushes API, worker and dashboard images to GHCR using branch/tag/SHA/`latest` tags and `linux/amd64` builds with `GITHUB_TOKEN` package permission.
+- Deployment (`deploy.yml`) is called by CI after image publishing on `main` when repository variable `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`, and remains available through manual `workflow_dispatch` under the protected `azure-test` environment. It resolves the `sha-<short>` image tag and deployment settings from inputs or repository variables, decodes a kubeconfig Secret, creates/updates the namespace and application Secret, optionally installs ingress-nginx and runs `helm upgrade --install` against an existing cluster. It contains no Terraform or Azure provisioning steps.
+- Azure infrastructure is provisioned and destroyed manually with Terraform/Ansible, never by GitHub Actions. Automatic push deployment is disabled unless the repository variable is enabled and requires a reachable runner (self-hosted by default), environment secrets and repository configuration.
 
 ## Security hardening
 

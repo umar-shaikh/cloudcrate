@@ -20,7 +20,7 @@ CloudCrate is a self-service portal for creating short-lived application environ
 - Local development with Docker Compose and disposable Kind clusters
 - Helm chart for in-cluster deployment
 - Terraform and Ansible definitions for a temporary single-node Azure cluster
-- GitHub Actions for CI, GHCR image publishing and manual deployment approval
+- GitHub Actions for CI, GHCR image publishing and automatic deployment once the cluster is provisioned
 
 ## Why this exists
 
@@ -168,30 +168,40 @@ To install CloudCrate itself into a Kind cluster with Helm, see [docs/kubernetes
 
 `test-backend.sh` starts a disposable PostgreSQL 17 container and runs the unit and integration tests inside the pinned .NET 10 SDK image. The dashboard commands and builds use Node 22 through `scripts/node.sh`; no local .NET or Node installation is required.
 
-## Deploying to Azure
+## Provisioning Azure and enabling automatic deployment
 
 Do not provision cloud resources unless you actually intend to use them. The Terraform configuration requires `location`, `vm_size`, an SSH public key and administrator CIDRs, with no default region or SKU. Only HTTP and HTTPS are public; SSH and port 6443 are restricted to the administrator CIDRs.
 
-The sequence is:
+Provisioning is always manual; GitHub Actions never creates or destroys Azure resources. The sequence is:
 
-1. Fill in `terraform/terraform.tfvars` and run Terraform from `terraform/`.
+1. Fill in `terraform/terraform.tfvars` and apply Terraform from `terraform/`.
 2. Configure the VM with the Ansible playbook in `ansible/` using `ansible/inventory.ini`.
-3. Install `ingress-nginx` with `kubernetes/ingress-nginx/values-kubeadm.yaml`.
-4. Create the `cloudcrate-secrets` Kubernetes Secret and provide a StorageClass/provisioner if the cluster has no default one.
-5. Install `helm/cloudcrate` with the cluster's public-IP `nip.io` hosts and image references.
-6. When finished, delete the resource group and verify nothing remains before discarding any local Terraform state.
+3. Confirm the cluster has a StorageClass/provisioner. `ingress-nginx` and the CloudCrate release can be installed by the deployment workflow, or manually using `kubernetes/ingress-nginx/values-kubeadm.yaml` and `helm/cloudcrate`.
+4. Configure the `azure-test` GitHub environment secrets: `KUBECONFIG_B64`, `CLOUDRATE_OPERATOR_KEY_HASH` and `CLOUDRATE_POSTGRES_PASSWORD` (or `CLOUDRATE_POSTGRES_CONNECTION_STRING` when using an external database). Add `GHCR_PULL_USERNAME` and `GHCR_PULL_TOKEN` if the GHCR packages are private.
+5. Configure repository variables:
+   - Required: `CLOUDRATE_DASHBOARD_HOST`, `CLOUDRATE_ENVIRONMENT_BASE_DOMAIN`.
+   - Automatic deployment: `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`.
+   - Runner: `CLOUDRATE_DEPLOY_RUNNER=self-hosted` by default. The runner needs network access to the Kubernetes API; this works best with a self-hosted runner on the cluster VM or another machine that can reach port 6443.
+   - Optional: `CLOUDRATE_NAMESPACE`, `CLOUDRATE_RELEASE`, `CLOUDRATE_ENVIRONMENT_SCHEME`, `CLOUDRATE_ENVIRONMENT_PORT`, `CLOUDRATE_CATALOG_IMAGE_REGISTRY`.
+6. For unattended deployments, make sure the `azure-test` environment has no required reviewers. Keeping reviewers turns automatic runs into approval-gated runs.
+
+After that, a push to `main` runs CI, publishes images tagged `sha-<short-commit>`, and deploys that exact image tag to the existing cluster. If `CLOUDRATE_AUTO_DEPLOY_ENABLED` is unset or `false`, the deploy job is skipped. The same deployment can still be started manually with `workflow_dispatch`.
+
+When finished, delete the resource group and verify nothing remains before discarding any local Terraform state.
 
 Full steps and safety checks are in [docs/terraform.md](docs/terraform.md), [docs/cluster.md](docs/cluster.md), [docs/kubernetes.md](docs/kubernetes.md), and [docs/azure.md](docs/azure.md).
 
-## CI and manual deployment
+## CI and automatic deployment
 
 The repository keeps three GitHub Actions workflows:
 
-- **CI** (`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests and manual dispatch. It runs backend tests, dashboard tests/build/formatting, Helm/workflow/security checks, offline Terraform validation, Ansible syntax checking and image build checks without pushing.
-- **Publish images** (`.github/workflows/publish-images.yml`) builds `linux/amd64` images and pushes them to GHCR on pushes to `main`, version tags and manual dispatch. This includes `cloudcrate-api`, `cloudcrate-worker`, `cloudcrate-dashboard` and the versioned `cloudcrate-sample-app` images.
-- **Deploy to existing cluster** (`.github/workflows/deploy.yml`) is a manual `workflow_dispatch` workflow protected by the `azure-test` environment. It installs/upgrades `ingress-nginx` and deploys the Helm chart to a cluster that already exists. It never creates Azure resources or runs Terraform. It is kept for a future approved deployment and is not triggered by a normal push.
+- **CI** (`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests and manual dispatch. It runs backend tests, dashboard tests/build/formatting, Helm/workflow/security checks, offline Terraform validation, Ansible syntax checking and image build checks without pushing. On a push to `main`, it then calls the image publishing workflow and, when `CLOUDRATE_AUTO_DEPLOY_ENABLED` is `true`, the deployment workflow.
+- **Publish images** (`.github/workflows/publish-images.yml`) builds `linux/amd64` images and pushes them to GHCR. It is called by CI after all checks pass on `main`, and still supports version tag pushes and manual dispatch. This includes `cloudcrate-api`, `cloudcrate-worker`, `cloudcrate-dashboard` and the versioned `cloudcrate-sample-app` images.
+- **Deploy to existing cluster** (`.github/workflows/deploy.yml`) is called automatically after image publishing on `main` when automatic deployment is enabled, and can also be run manually with `workflow_dispatch`. It uses the `azure-test` environment, installs/upgrades `ingress-nginx` and deploys the Helm chart to an already-provisioned cluster. It never creates Azure resources, runs Terraform or uses Azure credentials.
 
-External actions are pinned to full commit SHAs, and the workflow policy is checked locally by `scripts/verify-ci.sh`. See [docs/ci-cd.md](docs/ci-cd.md) for GHCR tags, environment secrets and deployment details.
+Image tag pushes publish versioned images but do not deploy automatically; automatic deployment only follows successful pushes to `main`. See [docs/ci-cd.md](docs/ci-cd.md) for variables, environment secrets, runner requirements and rollback details.
+
+External actions are pinned to full commit SHAs, and the workflow policy is checked locally by `scripts/verify-ci.sh`.
 
 ## Project layout
 
@@ -212,7 +222,7 @@ External actions are pinned to full commit SHAs, and the workflow policy is chec
 ├── monitoring/                  Reserved for a future monitoring stack
 ├── compose.yaml                 Local PostgreSQL, API, worker and dashboard stack
 ├── compose.kind.yaml            Kind kubeconfig overlay for the API and worker
-└── .github/workflows/           CI, image publishing and manual deployment
+└── .github/workflows/           CI, image publishing and automatic deployment
 ```
 
 ## Documentation
@@ -234,4 +244,4 @@ External actions are pinned to full commit SHAs, and the workflow policy is chec
 - TLS and cert-manager are not bundled. The examples use HTTP and `nip.io` hostnames.
 - Prometheus and Grafana are deferred. Health endpoints, Kubernetes probes, logs, `/api/info` and the activity log provide the current observability.
 - The Helm chart defaults contain a development operator key and password. Supply an existing Secret for any shared cluster.
-- The deployment workflow is deliberate and manual; normal pushes do not deploy anything to Azure.
+- Automatic deployment requires a manually provisioned Azure cluster that stays running, plus `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`; GitHub Actions never provisions or destroys Azure infrastructure.

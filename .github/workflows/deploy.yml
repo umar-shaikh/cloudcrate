@@ -1,6 +1,52 @@
 name: Deploy to existing cluster
 
 on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label with network access to the Kubernetes API
+        type: string
+        default: ""
+      image_tag:
+        description: Published image tag (defaults to sha-<commit>)
+        type: string
+        default: ""
+      namespace:
+        description: Kubernetes namespace for the Helm release
+        type: string
+        default: ""
+      release:
+        description: Helm release name
+        type: string
+        default: ""
+      dashboard_host:
+        description: Dashboard ingress host
+        type: string
+        default: ""
+      environment_base_domain:
+        description: Base domain for generated environment URLs
+        type: string
+        default: ""
+      environment_scheme:
+        description: URL scheme for generated environment URLs
+        type: string
+        default: ""
+      environment_port:
+        description: Public ingress port for generated environment URLs
+        type: string
+        default: ""
+      catalog_image_registry:
+        description: Catalog image registry prefix
+        type: string
+        default: ""
+      postgres_enabled:
+        description: Deploy the in-chart PostgreSQL StatefulSet
+        type: boolean
+        default: true
+      install_ingress:
+        description: Install or upgrade ingress-nginx with values-kubeadm.yaml
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       runner:
@@ -11,9 +57,9 @@ on:
           - self-hosted
         default: ubuntu-latest
       image_tag:
-        description: Published image tag (branch, sha-*, or release tag)
+        description: Published image tag (defaults to sha-<commit>)
         type: string
-        default: latest
+        default: ""
       namespace:
         description: Kubernetes namespace for the Helm release
         type: string
@@ -23,13 +69,13 @@ on:
         type: string
         default: cloudcrate
       dashboard_host:
-        description: Dashboard ingress host, for example cloudcrate.<ip>.nip.io
+        description: Dashboard ingress host, for example cloudcrate.<ip>.nip.io (defaults to CLOUDRATE_DASHBOARD_HOST)
         type: string
-        required: true
+        default: ""
       environment_base_domain:
-        description: Base domain for generated environment URLs, for example <ip>.nip.io
+        description: Base domain for generated environment URLs (defaults to CLOUDRATE_ENVIRONMENT_BASE_DOMAIN)
         type: string
-        required: true
+        default: ""
       environment_scheme:
         description: URL scheme for generated environment URLs
         type: choice
@@ -64,7 +110,7 @@ concurrency:
 jobs:
   deploy:
     name: Helm deploy
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || vars.CLOUDRATE_DEPLOY_RUNNER || 'self-hosted' }}
     environment: azure-test
     timeout-minutes: 30
     steps:
@@ -80,6 +126,37 @@ jobs:
         uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4
         with:
           version: v1.34.0
+
+      - name: Resolve deployment settings
+        id: settings
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          DASHBOARD_HOST: ${{ inputs.dashboard_host || vars.CLOUDRATE_DASHBOARD_HOST }}
+          BASE_DOMAIN: ${{ inputs.environment_base_domain || vars.CLOUDRATE_ENVIRONMENT_BASE_DOMAIN }}
+          SCHEME: ${{ inputs.environment_scheme || vars.CLOUDRATE_ENVIRONMENT_SCHEME || 'http' }}
+          PORT: ${{ inputs.environment_port || vars.CLOUDRATE_ENVIRONMENT_PORT || '80' }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DASHBOARD_HOST" ]] || { echo "dashboard_host input or CLOUDRATE_DASHBOARD_HOST variable is required" >&2; exit 1; }
+          [[ -n "$BASE_DOMAIN" ]] || { echo "environment_base_domain input or CLOUDRATE_ENVIRONMENT_BASE_DOMAIN variable is required" >&2; exit 1; }
+          case "$SCHEME" in
+            http|https) ;;
+            *) echo "environment scheme must be http or https" >&2; exit 1 ;;
+          esac
+          [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "environment port must be numeric" >&2; exit 1; }
+          if [[ -n "$INPUT_IMAGE_TAG" ]]; then
+            image_tag="$INPUT_IMAGE_TAG"
+          else
+            image_tag="sha-${GITHUB_SHA::7}"
+          fi
+          [[ "$image_tag" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "image tag contains invalid characters" >&2; exit 1; }
+          {
+            echo "image_tag=$image_tag"
+            echo "dashboard_host=$DASHBOARD_HOST"
+            echo "base_domain=$BASE_DOMAIN"
+            echo "scheme=$SCHEME"
+            echo "port=$PORT"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Configure cluster kubeconfig
         env:
@@ -99,8 +176,8 @@ jobs:
 
       - name: Ensure namespace and application Secret
         env:
-          NAMESPACE: ${{ inputs.namespace }}
-          RELEASE: ${{ inputs.release }}
+          NAMESPACE: ${{ inputs.namespace || vars.CLOUDRATE_NAMESPACE || 'cloudcrate' }}
+          RELEASE: ${{ inputs.release || vars.CLOUDRATE_RELEASE || 'cloudcrate' }}
           POSTGRES_ENABLED: ${{ inputs.postgres_enabled }}
           POSTGRES_PASSWORD: ${{ secrets.CLOUDRATE_POSTGRES_PASSWORD }}
           POSTGRES_CONNECTION_STRING: ${{ secrets.CLOUDRATE_POSTGRES_CONNECTION_STRING }}
@@ -131,7 +208,7 @@ jobs:
 
       - name: Configure optional GHCR pull secret
         env:
-          NAMESPACE: ${{ inputs.namespace }}
+          NAMESPACE: ${{ inputs.namespace || vars.CLOUDRATE_NAMESPACE || 'cloudcrate' }}
           GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
           GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
@@ -160,14 +237,14 @@ jobs:
 
       - name: Deploy CloudCrate
         env:
-          NAMESPACE: ${{ inputs.namespace }}
-          RELEASE: ${{ inputs.release }}
-          IMAGE_TAG: ${{ inputs.image_tag }}
-          DASHBOARD_HOST: ${{ inputs.dashboard_host }}
-          BASE_DOMAIN: ${{ inputs.environment_base_domain }}
-          SCHEME: ${{ inputs.environment_scheme }}
-          PORT: ${{ inputs.environment_port }}
-          CATALOG_REGISTRY: ${{ inputs.catalog_image_registry }}
+          NAMESPACE: ${{ inputs.namespace || vars.CLOUDRATE_NAMESPACE || 'cloudcrate' }}
+          RELEASE: ${{ inputs.release || vars.CLOUDRATE_RELEASE || 'cloudcrate' }}
+          IMAGE_TAG: ${{ steps.settings.outputs.image_tag }}
+          DASHBOARD_HOST: ${{ steps.settings.outputs.dashboard_host }}
+          BASE_DOMAIN: ${{ steps.settings.outputs.base_domain }}
+          SCHEME: ${{ steps.settings.outputs.scheme }}
+          PORT: ${{ steps.settings.outputs.port }}
+          CATALOG_REGISTRY: ${{ inputs.catalog_image_registry || vars.CLOUDRATE_CATALOG_IMAGE_REGISTRY || '' }}
           POSTGRES_ENABLED: ${{ inputs.postgres_enabled }}
           SECRET_NAME: ${{ env.SECRET_NAME }}
           PULL_SECRET_NAME: ${{ env.PULL_SECRET_NAME }}
@@ -202,11 +279,11 @@ jobs:
 
       - name: Show deployment status
         env:
-          NAMESPACE: ${{ inputs.namespace }}
-          RELEASE: ${{ inputs.release }}
-          DASHBOARD_HOST: ${{ inputs.dashboard_host }}
-          SCHEME: ${{ inputs.environment_scheme }}
-          PORT: ${{ inputs.environment_port }}
+          NAMESPACE: ${{ inputs.namespace || vars.CLOUDRATE_NAMESPACE || 'cloudcrate' }}
+          RELEASE: ${{ inputs.release || vars.CLOUDRATE_RELEASE || 'cloudcrate' }}
+          DASHBOARD_HOST: ${{ steps.settings.outputs.dashboard_host }}
+          SCHEME: ${{ steps.settings.outputs.scheme }}
+          PORT: ${{ steps.settings.outputs.port }}
         run: |
           set -euo pipefail
           fullname="$RELEASE"

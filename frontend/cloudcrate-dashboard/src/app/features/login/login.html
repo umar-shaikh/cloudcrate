@@ -1,0 +1,187 @@
+<div class="login-page">
+  <button
+    class="icon-button theme-toggle login-theme-toggle"
+    type="button"
+    [attr.aria-label]="theme.theme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+    [attr.title]="theme.theme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+    [attr.aria-pressed]="theme.theme() === 'light'"
+    (click)="theme.toggle()"
+  >
+    @if (theme.theme() === 'dark') {
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+        <path
+          d="M12 2.5v2.2M12 19.3v2.2M4.5 4.5l1.6 1.6M17.9 17.9l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.5 19.5l1.6-1.6M17.9 6.1l1.6-1.6"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+        />
+      </svg>
+    } @else {
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+        />
+      </svg>
+    }
+  </button>
+
+  <section class="login-showcase" aria-label="CloudCrate overview">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path
+            d="M6 11.5 16 6l10 5.5v9L16 26 6 20.5v-9Z"
+            stroke="currentColor"
+            stroke-width="1.8"
+          />
+          <path d="m6 11.5 10 5.5 10-5.5M16 17v9" stroke="currentColor" stroke-width="1.8" />
+          <path d="M11 8.75 21 14.25" stroke="currentColor" stroke-width="1.8" opacity=".55" />
+        </svg>
+      </span>
+      <span class="brand-name">CloudCrate</span>
+    </div>
+
+    <div class="login-hero">
+      <span class="eyebrow">Ephemeral Kubernetes environments</span>
+      <h1>Ship preview environments, not cluster sprawl.</h1>
+      <p>
+        Create isolated, short-lived environments from a curated catalog. CloudCrate provisions the
+        namespace, tracks live health, and cleans everything up when time runs out.
+      </p>
+    </div>
+
+    <div class="login-topology" aria-hidden="true">
+      <div class="topology-node topology-node-primary">
+        <span class="topology-dot"></span>
+        <div>
+          <strong>Isolated namespace</strong>
+          <span>Quota, policy and ownership labels</span>
+        </div>
+      </div>
+      <div class="topology-link"></div>
+      <div class="topology-row">
+        <div class="topology-node">
+          <span class="topology-glyph">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+              />
+              <path d="m4 7.5 8 4.5 8-4.5M12 12v9" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+          </span>
+          <div>
+            <strong>Deployment</strong>
+            <span>Readiness probes</span>
+          </div>
+        </div>
+        <div class="topology-node">
+          <span class="topology-glyph">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="6" cy="12" r="2.5" stroke="currentColor" stroke-width="1.8" />
+              <circle cx="18" cy="6" r="2.5" stroke="currentColor" stroke-width="1.8" />
+              <circle cx="18" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8" />
+              <path
+                d="m8.2 11 7.6-4M8.2 13l7.6 4"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div>
+            <strong>Service</strong>
+            <span>Cluster routing</span>
+          </div>
+        </div>
+        <div class="topology-node">
+          <span class="topology-glyph">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" />
+              <path
+                d="M3 12h18M12 3c3 3 4.5 6 4.5 9s-1.5 6-4.5 9c-3-3-4.5-6-4.5-9S9 6 12 3Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div>
+            <strong>Ingress</strong>
+            <span>Environment URL</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="login-showcase-foot">
+      Single operator access. All cluster mutations are executed by the background worker.
+    </p>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-card">
+      <div class="login-card-heading">
+        <span class="eyebrow">Operator access</span>
+        <h2>Sign in to your workspace</h2>
+        <p>Enter the operator key configured for this CloudCrate deployment.</p>
+      </div>
+
+      @if (sessionExpired) {
+        <div class="alert alert-warning" role="status">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <span>Your session expired. Sign in again to continue.</span>
+        </div>
+      }
+
+      @if (error()) {
+        <div class="alert alert-error" role="alert">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <span>{{ error() }}</span>
+        </div>
+      }
+
+      <form class="form-stack" [formGroup]="form" (ngSubmit)="submit()">
+        <label class="field">
+          <span class="field-label">Operator key</span>
+          <input
+            class="input"
+            [class.input-invalid]="
+              form.controls.key.invalid &&
+              ((form.controls.key.touched && form.controls.key.dirty) || submitted())
+            "
+            type="password"
+            formControlName="key"
+            autocomplete="current-password"
+            placeholder="Enter your operator key"
+            autofocus
+          />
+          @if (
+            ((form.controls.key.touched && form.controls.key.dirty) || submitted()) &&
+            form.controls.key.hasError('required')
+          ) {
+            <span class="field-error">An operator key is required.</span>
+          }
+        </label>
+
+        <button class="button button-primary button-block" type="submit" [disabled]="submitting()">
+          @if (submitting()) {
+            <span class="spinner" aria-hidden="true"></span>
+            Signing in…
+          } @else {
+            Sign in
+          }
+        </button>
+      </form>
+
+      <p class="login-card-foot">
+        Sessions are stored in an HttpOnly cookie. No credentials are kept in browser storage.
+      </p>
+    </div>
+  </section>
+</div>

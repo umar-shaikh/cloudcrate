@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-CloudCrate.Worker-b8e93f16-2528-4c7a-90e3-b562cb9fab08</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CloudCrate.Application\CloudCrate.Application.csproj" />
+    <ProjectReference Include="..\CloudCrate.Infrastructure\CloudCrate.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

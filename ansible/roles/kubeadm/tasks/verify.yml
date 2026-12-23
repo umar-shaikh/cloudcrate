@@ -1,0 +1,46 @@
+---
+- name: Wait for CoreDNS
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - --namespace
+      - kube-system
+      - rollout
+      - status
+      - deployment/coredns
+      - --timeout=300s
+  changed_when: false
+
+- name: Read cluster nodes
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - get
+      - nodes
+      - --output
+      - wide
+  register: kubeadm_nodes
+  changed_when: false
+  failed_when: kubeadm_nodes.rc != 0 or ' Ready ' not in kubeadm_nodes.stdout
+
+- name: Show cluster nodes
+  ansible.builtin.debug:
+    var: kubeadm_nodes.stdout_lines
+
+- name: Read remaining control-plane taints
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - get
+      - nodes
+      - --output
+      - 'jsonpath={.items[*].spec.taints[?(@.key=="node-role.kubernetes.io/control-plane")].key}'
+  register: kubeadm_remaining_taints
+  changed_when: false
+  failed_when: kubeadm_remaining_taints.stdout | length > 0

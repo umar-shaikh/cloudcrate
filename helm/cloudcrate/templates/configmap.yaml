@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cloudcrate.configMapName" . }}
+  labels:
+    {{- include "cloudcrate.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/component: config
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  ASPNETCORE_ENVIRONMENT: {{ .Values.config.aspnetCoreEnvironment | quote }}
+  DOTNET_ENVIRONMENT: {{ .Values.config.dotnetEnvironment | quote }}
+  CloudCrate__Catalog__ImageRegistry: {{ .Values.config.catalog.imageRegistry | quote }}
+  CloudCrate__EnvironmentUrl__Scheme: {{ .Values.config.environmentUrl.scheme | quote }}
+  CloudCrate__EnvironmentUrl__BaseDomain: {{ .Values.config.environmentUrl.baseDomain | quote }}
+  CloudCrate__EnvironmentUrl__Port: {{ .Values.config.environmentUrl.port | quote }}
+  CloudCrate__Kubernetes__InCluster: {{ .Values.config.kubernetes.inCluster | quote }}
+  CloudCrate__Kubernetes__IngressClassName: {{ .Values.config.kubernetes.ingressClassName | quote }}
+  CloudCrate__Kubernetes__ManagedBy: {{ .Values.config.kubernetes.managedBy | quote }}
+  CloudCrate__Kubernetes__ImagePullPolicy: {{ .Values.config.kubernetes.imagePullPolicy | quote }}
+  CloudCrate__Kubernetes__RequestTimeoutSeconds: {{ .Values.config.kubernetes.requestTimeoutSeconds | quote }}
+  CloudCrate__Kubernetes__MaxLogLines: {{ .Values.config.kubernetes.maxLogLines | quote }}
+  CloudCrate__Auth__SessionMinutes: {{ .Values.config.auth.sessionMinutes | quote }}
+  CloudCrate__Auth__CookieName: {{ .Values.config.auth.cookieName | quote }}
+  CloudCrate__Auth__CookieSecurePolicy: {{ .Values.config.auth.cookieSecurePolicy | quote }}
+  CloudCrate__Auth__LoginPermitLimit: {{ .Values.config.auth.loginPermitLimit | quote }}
+  CloudCrate__Auth__LoginWindowSeconds: {{ .Values.config.auth.loginWindowSeconds | quote }}
+  CloudCrate__Platform__MinLifetimeMinutes: {{ .Values.config.platform.minLifetimeMinutes | quote }}
+  CloudCrate__Platform__DefaultLifetimeMinutes: {{ .Values.config.platform.defaultLifetimeMinutes | quote }}
+  CloudCrate__Platform__MaxLifetimeDays: {{ .Values.config.platform.maxLifetimeDays | quote }}
+  CloudCrate__Platform__MaxEnvironmentNameLength: {{ .Values.config.platform.maxEnvironmentNameLength | quote }}
+  CloudCrate__Platform__DefaultPageSize: {{ .Values.config.platform.defaultPageSize | quote }}
+  CloudCrate__Platform__MaxPageSize: {{ .Values.config.platform.maxPageSize | quote }}
+  CloudCrate__Build__Commit: {{ .Values.config.build.commit | quote }}
+  CloudCrate__Build__Time: {{ .Values.config.build.time | quote }}
+  CloudCrate__Worker__OperationPollInterval: {{ .Values.config.worker.operationPollInterval | quote }}
+  CloudCrate__Worker__LeaseDuration: {{ .Values.config.worker.leaseDuration | quote }}
+  CloudCrate__Worker__MaxOperationAttempts: {{ .Values.config.worker.maxOperationAttempts | quote }}
+  CloudCrate__Worker__RetryBaseDelay: {{ .Values.config.worker.retryBaseDelay | quote }}
+  CloudCrate__Worker__RetryMaxDelay: {{ .Values.config.worker.retryMaxDelay | quote }}
+  CloudCrate__Worker__ReadinessTimeout: {{ .Values.config.worker.readinessTimeout | quote }}
+  CloudCrate__Worker__ReadinessPollInterval: {{ .Values.config.worker.readinessPollInterval | quote }}
+  CloudCrate__Worker__CleanupTimeout: {{ .Values.config.worker.cleanupTimeout | quote }}
+  CloudCrate__Worker__CleanupPollInterval: {{ .Values.config.worker.cleanupPollInterval | quote }}
+  CloudCrate__Worker__ExpirationPollInterval: {{ .Values.config.worker.expirationPollInterval | quote }}
+  CloudCrate__Worker__ExpirationBatchSize: {{ .Values.config.worker.expirationBatchSize | quote }}
+  CloudCrate__Worker__ReconciliationPollInterval: {{ .Values.config.worker.reconciliationPollInterval | quote }}
+  CloudCrate__Worker__ReconciliationBatchSize: {{ .Values.config.worker.reconciliationBatchSize | quote }}

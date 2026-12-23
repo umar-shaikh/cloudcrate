@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      CloudCrate__Kubernetes__KubeConfigPath: /run/kind-kubeconfig
+      CloudCrate__Kubernetes__Context: ${CLOUDRATE_KIND_CONTEXT:-kind-cloudcrate-dev}
+    volumes:
+      - type: bind
+        source: ./.cloudcrate/kind-kubeconfig.docker
+        target: /run/kind-kubeconfig
+        read_only: true
+        bind:
+          create_host_path: false
+
+  worker:
+    environment:
+      CloudCrate__Kubernetes__KubeConfigPath: /run/kind-kubeconfig
+      CloudCrate__Kubernetes__Context: ${CLOUDRATE_KIND_CONTEXT:-kind-cloudcrate-dev}
+    volumes:
+      - type: bind
+        source: ./.cloudcrate/kind-kubeconfig.docker
+        target: /run/kind-kubeconfig
+        read_only: true
+        bind:
+          create_host_path: false

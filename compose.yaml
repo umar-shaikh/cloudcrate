@@ -1,0 +1,94 @@
+name: cloudcrate
+
+x-backend-environment: &backend-environment
+  ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=cloudcrate;Username=cloudcrate;Password=${CLOUDRATE_DB_PASSWORD:-cloudcrate}
+  CloudCrate__Catalog__ImageRegistry: ${CLOUDRATE_IMAGE_REGISTRY:-ghcr.io/your-org}
+  CloudCrate__EnvironmentUrl__Scheme: ${CLOUDRATE_ENVIRONMENT_SCHEME:-http}
+  CloudCrate__EnvironmentUrl__BaseDomain: ${CLOUDRATE_ENVIRONMENT_DOMAIN:-localhost}
+  CloudCrate__EnvironmentUrl__Port: ${CLOUDRATE_ENVIRONMENT_PORT:-30080}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cloudcrate
+      POSTGRES_USER: cloudcrate
+      POSTGRES_PASSWORD: ${CLOUDRATE_DB_PASSWORD:-cloudcrate}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudcrate -d cloudcrate"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: cloudcrate-api:local
+    environment:
+      <<: *backend-environment
+      ASPNETCORE_ENVIRONMENT: ${CLOUDRATE_ASPNETCORE_ENVIRONMENT:-Development}
+      CloudCrate__Auth__OperatorKeyHash: "${CLOUDRATE_OPERATOR_KEY_HASH:-pbkdf2-sha256$$210000$$2v8yq7ZfNSLgC1JiVxmbfA==$$2hE8Sa+uRgNsGNUyCAkbyLZjcClnLhWQqqYpzNG4MsY=}"
+      CloudCrate__Build__Commit: ${CLOUDRATE_BUILD_COMMIT:-local}
+      CloudCrate__Build__Time: ${CLOUDRATE_BUILD_TIME:-local}
+    ports:
+      - "127.0.0.1:${CLOUDRATE_API_PORT:-5000}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - api-data-protection:/home/app/.aspnet/DataProtection-Keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    image: cloudcrate-worker:local
+    environment:
+      <<: *backend-environment
+      DOTNET_ENVIRONMENT: Development
+      CloudCrate__Worker__ExpirationPollInterval: "00:00:10"
+      CloudCrate__Worker__ReconciliationPollInterval: "00:00:30"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./frontend/cloudcrate-dashboard
+      dockerfile: Dockerfile
+    image: cloudcrate-dashboard:local
+    ports:
+      - "127.0.0.1:${CLOUDRATE_DASHBOARD_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  api-data-protection:

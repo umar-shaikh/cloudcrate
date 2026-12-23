@@ -1,0 +1,30 @@
+# Build output and local tooling
+.git
+.github
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.angular
+**/coverage
+
+# Local-only configuration and generated state
+.env
+.env.*
+.cloudcrate
+
+# Not required to build the backend images
+frontend
+tests
+docs
+terraform
+ansible
+kubernetes
+helm
+monitoring
+sample-app
+database
+scripts
+README.md
+docker-compose*.yml
+compose*.yaml

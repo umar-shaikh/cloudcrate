@@ -1,0 +1,786 @@
+<div class="page">
+  @if (loading()) {
+    <div class="detail-skeleton" aria-label="Loading environment">
+      <span class="skeleton skeleton-line skeleton-short"></span>
+      <span class="skeleton skeleton-heading"></span>
+      <div class="detail-grid">
+        <span class="skeleton skeleton-block"></span>
+        <span class="skeleton skeleton-block"></span>
+      </div>
+    </div>
+  } @else if (error()) {
+    <div class="error-page">
+      <div class="alert alert-error" role="alert">
+        <span class="alert-icon" aria-hidden="true">!</span>
+        <span>{{ error() }}</span>
+      </div>
+      <a class="button button-secondary" routerLink="/environments">Back to environments</a>
+    </div>
+  } @else if (environment(); as env) {
+    <header class="page-header detail-header">
+      <div>
+        <a class="back-link" routerLink="/environments">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="m14 6-6 6 6 6"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          All environments
+        </a>
+        <div class="detail-title-row">
+          <h1>{{ env.name }}</h1>
+          <span [class]="'status-pill status-' + env.status.toLowerCase()">{{ env.status }}</span>
+        </div>
+        <p class="detail-subtitle">
+          {{ env.applicationName }} <span class="dot-separator">·</span> version
+          {{ env.applicationVersion }} <span class="dot-separator">·</span>
+          <span class="mono">{{ env.namespace }}</span>
+        </p>
+      </div>
+      <div class="page-actions">
+        <button class="button button-secondary" type="button" (click)="refreshAll()">
+          Refresh
+        </button>
+        @if (env.applicationUrl && env.status === 'Ready') {
+          <a
+            class="button button-primary"
+            [href]="env.applicationUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open application
+            <svg class="button-external" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M14 5h5v5M19 5l-8 8M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </a>
+        }
+      </div>
+    </header>
+
+    @if (notice()) {
+      <div class="alert alert-success" role="status">
+        <span class="alert-icon" aria-hidden="true">✓</span>
+        <span>{{ notice() }}</span>
+      </div>
+    }
+
+    @if (actionError()) {
+      <div class="alert alert-error" role="alert">
+        <span class="alert-icon" aria-hidden="true">!</span>
+        <span>{{ actionError() }}</span>
+      </div>
+    }
+
+    <div class="detail-grid">
+      <div class="detail-main">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <span class="eyebrow">Environment</span>
+              <h2>Details</h2>
+            </div>
+          </div>
+
+          @if (env.description) {
+            <p class="detail-description">{{ env.description }}</p>
+          }
+
+          <dl class="detail-list">
+            <div>
+              <dt>Application</dt>
+              <dd>
+                <a class="text-link" routerLink="/catalog">{{ env.applicationName }}</a>
+                <span class="detail-muted">Version {{ env.applicationVersion }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Namespace</dt>
+              <dd class="mono">{{ env.namespace }}</dd>
+            </div>
+            <div>
+              <dt>Application URL</dt>
+              <dd>
+                @if (env.applicationUrl) {
+                  @if (env.status === 'Ready') {
+                    <a
+                      class="endpoint-link"
+                      [href]="env.applicationUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ env.applicationUrl }}
+                    </a>
+                  } @else {
+                    <span class="mono">{{ env.applicationUrl }}</span>
+                  }
+                } @else {
+                  <span class="detail-muted">Not assigned</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>
+                {{ env.createdAt | date: 'medium' }}
+                <span class="detail-muted">{{ env.createdAt | timeAgo }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Ready since</dt>
+              <dd>
+                @if (env.readyAt) {
+                  {{ env.readyAt | date: 'medium' }}
+                  <span class="detail-muted">{{ env.readyAt | timeAgo }}</span>
+                } @else {
+                  <span class="detail-muted">Not ready yet</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Expires</dt>
+              <dd>
+                {{ env.expiresAt | date: 'medium' }}
+                <span class="detail-muted">{{ env.expiresAt | timeAgo }}</span>
+              </dd>
+            </div>
+            @if (env.deletionRequestedAt) {
+              <div>
+                <dt>Deletion requested</dt>
+                <dd>
+                  {{ env.deletionRequestedAt | date: 'medium' }}
+                  <span class="detail-muted">{{ env.deletionRequestedAt | timeAgo }}</span>
+                </dd>
+              </div>
+            }
+            @if (env.deletedAt) {
+              <div>
+                <dt>Deleted</dt>
+                <dd>
+                  {{ env.deletedAt | date: 'medium' }}
+                  <span class="detail-muted">{{ env.deletedAt | timeAgo }}</span>
+                </dd>
+              </div>
+            }
+            <div>
+              <dt>Last updated</dt>
+              <dd>
+                {{ env.updatedAt | date: 'medium' }}
+                <span class="detail-muted">{{ env.updatedAt | timeAgo }}</span>
+              </dd>
+            </div>
+          </dl>
+
+          @if (env.lastError) {
+            <div class="inline-error" role="status">
+              <div class="inline-error-title">
+                <span class="alert-icon" aria-hidden="true">!</span>
+                <strong>{{ env.lastErrorCategory | enumLabel }}</strong>
+              </div>
+              <p>{{ env.lastError }}</p>
+            </div>
+          }
+        </section>
+
+        @if (env.activeOperation; as operation) {
+          <section class="card operation-card">
+            <div class="card-header">
+              <div>
+                <span class="eyebrow">Worker queue</span>
+                <h2>Active operation</h2>
+              </div>
+              <span [class]="'operation-badge operation-' + operation.status.toLowerCase()">
+                {{ operation.status }}
+              </span>
+            </div>
+            <dl class="detail-list compact-detail-list">
+              <div>
+                <dt>Kind</dt>
+                <dd>{{ operation.kind }}</dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd>{{ operation.status }}</dd>
+              </div>
+              <div>
+                <dt>Attempts</dt>
+                <dd>{{ operation.attemptCount }}</dd>
+              </div>
+              <div>
+                <dt>Queued</dt>
+                <dd>{{ operation.createdAt | timeAgo }}</dd>
+              </div>
+              <div>
+                <dt>Operation ID</dt>
+                <dd class="mono">{{ operation.id }}</dd>
+              </div>
+            </dl>
+            @if (operation.lastError) {
+              <div class="inline-error" role="status">
+                <div class="inline-error-title">
+                  <span class="alert-icon" aria-hidden="true">!</span>
+                  <strong>Last operation error</strong>
+                </div>
+                <p>{{ operation.lastError }}</p>
+              </div>
+            }
+            <p class="operation-note">
+              Operations run asynchronously in the worker. This page refreshes live state every few
+              seconds.
+            </p>
+          </section>
+        }
+
+        <section class="card live-card">
+          <div class="live-header">
+            <div>
+              <span class="eyebrow">Kubernetes</span>
+              <h2>Live cluster view</h2>
+              <p>
+                Read-only live data from the environment namespace. Nothing here mutates the
+                cluster.
+              </p>
+            </div>
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              [disabled]="isRefreshingLive()"
+              (click)="refreshLive()"
+            >
+              @if (isRefreshingLive()) {
+                <span class="spinner spinner-dark" aria-hidden="true"></span>
+              }
+              Refresh
+            </button>
+          </div>
+
+          <div class="tab-bar" role="tablist" aria-label="Live cluster data">
+            <button
+              class="tab-button"
+              type="button"
+              role="tab"
+              [class.active]="activeTab() === 'resources'"
+              [attr.aria-selected]="activeTab() === 'resources'"
+              (click)="selectTab('resources')"
+            >
+              Resources
+            </button>
+            <button
+              class="tab-button"
+              type="button"
+              role="tab"
+              [class.active]="activeTab() === 'events'"
+              [attr.aria-selected]="activeTab() === 'events'"
+              (click)="selectTab('events')"
+            >
+              Events
+            </button>
+            <button
+              class="tab-button"
+              type="button"
+              role="tab"
+              [class.active]="activeTab() === 'logs'"
+              [attr.aria-selected]="activeTab() === 'logs'"
+              (click)="selectTab('logs')"
+            >
+              Logs
+            </button>
+          </div>
+
+          @switch (activeTab()) {
+            @case ('resources') {
+              @if (resourcesLoading() && !resources()) {
+                <div class="tab-loading">
+                  <span class="skeleton skeleton-row"></span>
+                  <span class="skeleton skeleton-row"></span>
+                  <span class="skeleton skeleton-row"></span>
+                </div>
+              } @else if (resourcesError()) {
+                <div class="alert alert-error" role="alert">
+                  <span class="alert-icon" aria-hidden="true">!</span>
+                  <span>{{ resourcesError() }}</span>
+                </div>
+              } @else if (resources(); as res) {
+                <div class="live-meta">
+                  <span>
+                    Namespace phase:
+                    <strong>{{ res.namespacePhase ?? 'Unknown' }}</strong>
+                  </span>
+                  <span>Observed {{ res.observedAt | timeAgo }}</span>
+                </div>
+
+                @if (!res.clusterReachable) {
+                  <div class="alert alert-warning" role="status">
+                    <span class="alert-icon" aria-hidden="true">!</span>
+                    <span>
+                      Cluster unreachable. Live data is unavailable right now.
+                      @if (res.error) {
+                        {{ res.error }}
+                      }
+                    </span>
+                  </div>
+                } @else {
+                  <div class="resource-section">
+                    <h3>
+                      Deployments <span class="count-chip">{{ res.deployments.length }}</span>
+                    </h3>
+                    @if (res.deployments.length === 0) {
+                      <p class="resource-empty">No deployments reported for this environment.</p>
+                    } @else {
+                      <div class="table-wrap">
+                        <table class="data-table compact-table">
+                          <thead>
+                            <tr>
+                              <th>Name</th>
+                              <th>Desired</th>
+                              <th>Ready</th>
+                              <th>Available</th>
+                              <th>Updated</th>
+                              <th>Generation</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (deployment of res.deployments; track deployment.name) {
+                              <tr>
+                                <td class="mono">{{ deployment.name }}</td>
+                                <td>{{ deployment.desiredReplicas }}</td>
+                                <td>{{ deployment.readyReplicas }}</td>
+                                <td>{{ deployment.availableReplicas }}</td>
+                                <td>{{ deployment.updatedReplicas }}</td>
+                                <td>
+                                  {{ deployment.observedGeneration }} / {{ deployment.generation }}
+                                </td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    }
+                  </div>
+
+                  <div class="resource-section">
+                    <h3>
+                      Pods <span class="count-chip">{{ res.pods.length }}</span>
+                    </h3>
+                    @if (res.pods.length === 0) {
+                      <p class="resource-empty">No pods reported for this environment.</p>
+                    } @else {
+                      <div class="table-wrap">
+                        <table class="data-table compact-table">
+                          <thead>
+                            <tr>
+                              <th>Name</th>
+                              <th>Phase</th>
+                              <th>Ready</th>
+                              <th>Restarts</th>
+                              <th>Image</th>
+                              <th>Node</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (pod of res.pods; track pod.name) {
+                              <tr>
+                                <td class="mono">{{ pod.name }}</td>
+                                <td>{{ pod.phase }}</td>
+                                <td>
+                                  <span
+                                    [class]="
+                                      'status-pill ' +
+                                      (pod.ready ? 'status-ready' : 'status-warning')
+                                    "
+                                  >
+                                    {{ pod.ready ? 'Ready' : 'Not ready' }}
+                                  </span>
+                                </td>
+                                <td>{{ pod.restartCount }}</td>
+                                <td class="mono truncate-cell">{{ pod.image ?? '—' }}</td>
+                                <td>{{ pod.nodeName ?? '—' }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    }
+                  </div>
+
+                  <div class="resource-columns">
+                    <div class="resource-section">
+                      <h3>
+                        Services <span class="count-chip">{{ res.services.length }}</span>
+                      </h3>
+                      @if (res.services.length === 0) {
+                        <p class="resource-empty">No services reported.</p>
+                      } @else {
+                        <ul class="mini-list">
+                          @for (service of res.services; track service.name) {
+                            <li>
+                              <span class="mono">{{ service.name }}</span>
+                              <span class="detail-muted">
+                                {{ service.clusterIP ?? 'No cluster IP' }}
+                                @if (service.ports.length > 0) {
+                                  · {{ service.ports.join(', ') }}
+                                }
+                              </span>
+                            </li>
+                          }
+                        </ul>
+                      }
+                    </div>
+
+                    <div class="resource-section">
+                      <h3>
+                        Ingresses <span class="count-chip">{{ res.ingresses.length }}</span>
+                      </h3>
+                      @if (res.ingresses.length === 0) {
+                        <p class="resource-empty">No ingresses reported.</p>
+                      } @else {
+                        <ul class="mini-list">
+                          @for (ingress of res.ingresses; track ingress.name) {
+                            <li>
+                              <span class="mono">{{ ingress.name }}</span>
+                              <span class="detail-muted">
+                                {{ ingress.host ?? 'No host' }} ·
+                                {{
+                                  ingress.addresses.length > 0
+                                    ? ingress.addresses.join(', ')
+                                    : 'Pending address'
+                                }}
+                              </span>
+                            </li>
+                          }
+                        </ul>
+                      }
+                    </div>
+                  </div>
+                }
+              }
+            }
+
+            @case ('events') {
+              @if (eventsLoading() && !events()) {
+                <div class="tab-loading">
+                  <span class="skeleton skeleton-row"></span>
+                  <span class="skeleton skeleton-row"></span>
+                  <span class="skeleton skeleton-row"></span>
+                </div>
+              } @else if (eventsError()) {
+                <div class="alert alert-error" role="alert">
+                  <span class="alert-icon" aria-hidden="true">!</span>
+                  <span>{{ eventsError() }}</span>
+                </div>
+              } @else if (events(); as eventResult) {
+                @if (!eventResult.clusterReachable) {
+                  <div class="alert alert-warning" role="status">
+                    <span class="alert-icon" aria-hidden="true">!</span>
+                    <span>
+                      Cluster unreachable. Namespace events are unavailable right now.
+                      @if (eventResult.error) {
+                        {{ eventResult.error }}
+                      }
+                    </span>
+                  </div>
+                } @else if (eventResult.events.length === 0) {
+                  <div class="empty-state compact">
+                    <strong>No namespace events</strong>
+                    <span>Kubernetes has not emitted events for this namespace yet.</span>
+                  </div>
+                } @else {
+                  <div class="table-wrap">
+                    <table class="data-table compact-table">
+                      <thead>
+                        <tr>
+                          <th>Last seen</th>
+                          <th>Reason</th>
+                          <th>Object</th>
+                          <th>Message</th>
+                          <th>Count</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (event of eventResult.events; track $index) {
+                          <tr>
+                            <td>{{ event.lastTimestamp | timeAgo }}</td>
+                            <td>
+                              <span class="event-type">{{ event.type }}</span>
+                              <span class="table-subtext">{{ event.reason }}</span>
+                            </td>
+                            <td>
+                              <span class="table-subtext">{{ event.objectKind ?? 'Object' }}</span>
+                              <span class="mono">{{ event.objectName ?? '—' }}</span>
+                            </td>
+                            <td class="event-message">{{ event.message }}</td>
+                            <td>{{ event.count }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              }
+            }
+
+            @case ('logs') {
+              <div class="log-controls">
+                <label class="field">
+                  <span class="field-label">Pod</span>
+                  <select
+                    class="input select"
+                    [value]="logPod()"
+                    (change)="logPod.set($any($event.target).value)"
+                  >
+                    <option value="">Default / any pod</option>
+                    @for (pod of resources()?.pods ?? []; track pod.name) {
+                      <option [value]="pod.name">{{ pod.name }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Container</span>
+                  <input
+                    class="input"
+                    type="text"
+                    placeholder="Default container"
+                    [value]="logContainer()"
+                    (input)="logContainer.set($any($event.target).value)"
+                  />
+                </label>
+                <label class="field log-tail-field">
+                  <span class="field-label">Tail lines</span>
+                  <input
+                    class="input"
+                    type="number"
+                    min="1"
+                    max="500"
+                    [value]="logTailLines()"
+                    (input)="setTailLines($any($event.target).value)"
+                  />
+                </label>
+                <button
+                  class="button button-secondary log-load-button"
+                  type="button"
+                  [disabled]="logsLoading()"
+                  (click)="loadLogs()"
+                >
+                  @if (logsLoading()) {
+                    <span class="spinner spinner-dark" aria-hidden="true"></span>
+                  }
+                  Load logs
+                </button>
+              </div>
+
+              @if (logsError()) {
+                <div class="alert alert-error" role="alert">
+                  <span class="alert-icon" aria-hidden="true">!</span>
+                  <span>{{ logsError() }}</span>
+                </div>
+              } @else if (logsLoading() && !logs()) {
+                <div class="tab-loading">
+                  <span class="skeleton skeleton-block"></span>
+                </div>
+              } @else if (logs(); as logResult) {
+                @if (!logResult.clusterReachable) {
+                  <div class="alert alert-warning" role="status">
+                    <span class="alert-icon" aria-hidden="true">!</span>
+                    <span>
+                      Cluster unreachable. Pod logs are unavailable right now.
+                      @if (logResult.error) {
+                        {{ logResult.error }}
+                      }
+                    </span>
+                  </div>
+                } @else {
+                  <div class="log-meta">
+                    <span
+                      >Pod: <strong class="mono">{{ logResult.podName ?? '—' }}</strong></span
+                    >
+                    <span
+                      >Container:
+                      <strong class="mono">{{ logResult.container ?? '—' }}</strong></span
+                    >
+                    @if (logResult.truncated) {
+                      <span class="truncated-chip">Output truncated</span>
+                    }
+                  </div>
+                  <pre class="log-output">{{ logResult.logs || 'No log output returned.' }}</pre>
+                }
+              } @else {
+                <div class="empty-state compact">
+                  <strong>No logs loaded</strong>
+                  <span>Choose a pod and select Load logs to fetch recent output.</span>
+                </div>
+              }
+            }
+          }
+        </section>
+      </div>
+
+      <aside class="detail-side">
+        <section class="card action-card">
+          <div class="card-header">
+            <div>
+              <span class="eyebrow">Operations</span>
+              <h2>Environment actions</h2>
+            </div>
+          </div>
+
+          @if (env.activeOperation; as operation) {
+            <div class="alert alert-info compact-alert" role="status">
+              <span class="alert-icon" aria-hidden="true">i</span>
+              <span>
+                {{ operation.kind }} is {{ operation.status.toLowerCase() }}. Actions unlock when
+                the worker finishes.
+              </span>
+            </div>
+          } @else if (env.status !== 'Ready' && env.status !== 'Failed') {
+            <div class="alert alert-warning compact-alert" role="status">
+              <span class="alert-icon" aria-hidden="true">!</span>
+              <span
+                >Restart, redeploy and extend are available when the environment is Ready or
+                Failed.</span
+              >
+            </div>
+          }
+
+          <div class="action-block">
+            <h3>Restart deployment</h3>
+            <p>Runs a rolling restart of the application pods.</p>
+            <button
+              class="button button-secondary button-block"
+              type="button"
+              [disabled]="!canRestart()"
+              (click)="restart()"
+            >
+              @if (actionBusy() === 'restart') {
+                <span class="spinner spinner-dark" aria-hidden="true"></span>
+                Restarting…
+              } @else {
+                Restart
+              }
+            </button>
+          </div>
+
+          <div class="action-block">
+            <h3>Redeploy</h3>
+            <p>Apply the selected catalog version to the environment.</p>
+            <label class="field">
+              <span class="field-label">Version</span>
+              <select
+                class="input select"
+                [value]="redeployVersion()"
+                [disabled]="!canRedeploy()"
+                (change)="redeployVersion.set($any($event.target).value)"
+              >
+                @if (application(); as app) {
+                  @for (version of app.versions; track version.id) {
+                    <option [value]="version.version">
+                      {{ version.version }}{{ version.isDefault ? ' (default)' : '' }}
+                    </option>
+                  }
+                } @else {
+                  <option [value]="env.applicationVersion">{{ env.applicationVersion }}</option>
+                }
+              </select>
+            </label>
+            <button
+              class="button button-secondary button-block"
+              type="button"
+              [disabled]="!canRedeploy()"
+              (click)="redeploy()"
+            >
+              @if (actionBusy() === 'redeploy') {
+                <span class="spinner spinner-dark" aria-hidden="true"></span>
+                Redeploying…
+              } @else {
+                Redeploy
+              }
+            </button>
+          </div>
+
+          <div class="action-block">
+            <h3>Extend lifetime</h3>
+            <p>Keep the environment alive for additional minutes.</p>
+            <div class="inline-control">
+              <input
+                class="input"
+                type="number"
+                min="1"
+                step="15"
+                aria-label="Additional minutes"
+                [value]="extendMinutes()"
+                [disabled]="!canExtend()"
+                (input)="extendMinutes.set(+$any($event.target).value)"
+              />
+              <span>minutes</span>
+            </div>
+            <button
+              class="button button-secondary button-block"
+              type="button"
+              [disabled]="!canExtend()"
+              (click)="extend()"
+            >
+              @if (actionBusy() === 'extend') {
+                <span class="spinner spinner-dark" aria-hidden="true"></span>
+                Extending…
+              } @else {
+                Extend
+              }
+            </button>
+          </div>
+
+          <div class="action-block action-danger">
+            <h3>Delete environment</h3>
+            <p>Queues namespace cleanup. This cannot be undone.</p>
+            @if (!confirmDelete()) {
+              <button
+                class="button button-danger-ghost button-block"
+                type="button"
+                [disabled]="!canDelete()"
+                (click)="confirmDelete.set(true)"
+              >
+                Delete environment
+              </button>
+            } @else {
+              <div
+                class="danger-confirm"
+                role="alertdialog"
+                aria-label="Confirm environment deletion"
+              >
+                <strong>Delete {{ env.name }}?</strong>
+                <p>
+                  The worker verifies ownership and removes the Kubernetes namespace. Activity is
+                  recorded.
+                </p>
+                <div class="inline-actions">
+                  <button
+                    class="button button-secondary button-sm"
+                    type="button"
+                    (click)="confirmDelete.set(false)"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    class="button button-danger button-sm"
+                    type="button"
+                    [disabled]="actionBusy() === 'delete'"
+                    (click)="deleteEnvironment()"
+                  >
+                    Confirm delete
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      </aside>
+    </div>
+  }
+</div>

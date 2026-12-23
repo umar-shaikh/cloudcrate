@@ -1,0 +1,222 @@
+name: Deploy to existing cluster
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label with network access to the Kubernetes API
+        type: choice
+        options:
+          - ubuntu-latest
+          - self-hosted
+        default: ubuntu-latest
+      image_tag:
+        description: Published image tag (branch, sha-*, or release tag)
+        type: string
+        default: latest
+      namespace:
+        description: Kubernetes namespace for the Helm release
+        type: string
+        default: cloudcrate
+      release:
+        description: Helm release name (one CloudCrate release per namespace)
+        type: string
+        default: cloudcrate
+      dashboard_host:
+        description: Dashboard ingress host, for example cloudcrate.<ip>.nip.io
+        type: string
+        required: true
+      environment_base_domain:
+        description: Base domain for generated environment URLs, for example <ip>.nip.io
+        type: string
+        required: true
+      environment_scheme:
+        description: URL scheme for generated environment URLs
+        type: choice
+        options:
+          - http
+          - https
+        default: http
+      environment_port:
+        description: Public ingress port for generated environment URLs
+        type: string
+        default: "80"
+      catalog_image_registry:
+        description: Catalog image registry prefix (defaults to ghcr.io/<owner>)
+        type: string
+        default: ""
+      postgres_enabled:
+        description: Deploy the in-chart PostgreSQL StatefulSet
+        type: boolean
+        default: true
+      install_ingress:
+        description: Install or upgrade ingress-nginx with values-kubeadm.yaml
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-azure-test
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Helm deploy
+    runs-on: ${{ inputs.runner }}
+    environment: azure-test
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.22.2
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4
+        with:
+          version: v1.34.0
+
+      - name: Configure cluster kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KUBECONFIG_B64" ]] || { echo "KUBECONFIG_B64 secret is required" >&2; exit 1; }
+          umask 077
+          printf '%s' "$KUBECONFIG_B64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Verify cluster access
+        run: |
+          set -euo pipefail
+          kubectl version --client
+          kubectl get nodes
+
+      - name: Ensure namespace and application Secret
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          RELEASE: ${{ inputs.release }}
+          POSTGRES_ENABLED: ${{ inputs.postgres_enabled }}
+          POSTGRES_PASSWORD: ${{ secrets.CLOUDRATE_POSTGRES_PASSWORD }}
+          POSTGRES_CONNECTION_STRING: ${{ secrets.CLOUDRATE_POSTGRES_CONNECTION_STRING }}
+          OPERATOR_KEY_HASH: ${{ secrets.CLOUDRATE_OPERATOR_KEY_HASH }}
+        run: |
+          set -euo pipefail
+          [[ -n "$OPERATOR_KEY_HASH" ]] || { echo "CLOUDRATE_OPERATOR_KEY_HASH secret is required" >&2; exit 1; }
+          fullname="$RELEASE"
+          [[ "$fullname" == *cloudcrate* ]] || fullname="${RELEASE}-cloudcrate"
+          secret_name="${fullname}-secrets"
+          echo "SECRET_NAME=$secret_name" >> "$GITHUB_ENV"
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          if [[ "$POSTGRES_ENABLED" == "true" ]]; then
+            [[ -n "$POSTGRES_PASSWORD" ]] || { echo "CLOUDRATE_POSTGRES_PASSWORD secret is required" >&2; exit 1; }
+            connection="${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=cloudcrate;Username=cloudcrate;Password=$POSTGRES_PASSWORD}"
+            kubectl -n "$NAMESPACE" create secret generic "$secret_name" \
+              --from-literal="ConnectionStrings__Postgres=$connection" \
+              --from-literal="CloudCrate__Auth__OperatorKeyHash=$OPERATOR_KEY_HASH" \
+              --from-literal="POSTGRES_PASSWORD=$POSTGRES_PASSWORD" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          else
+            [[ -n "$POSTGRES_CONNECTION_STRING" ]] || { echo "CLOUDRATE_POSTGRES_CONNECTION_STRING secret is required when postgres_enabled=false" >&2; exit 1; }
+            kubectl -n "$NAMESPACE" create secret generic "$secret_name" \
+              --from-literal="ConnectionStrings__Postgres=$POSTGRES_CONNECTION_STRING" \
+              --from-literal="CloudCrate__Auth__OperatorKeyHash=$OPERATOR_KEY_HASH" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+
+      - name: Configure optional GHCR pull secret
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$GHCR_PULL_TOKEN" ]]; then
+            [[ -n "$GHCR_PULL_USERNAME" ]] || { echo "GHCR_PULL_USERNAME is required when GHCR_PULL_TOKEN is set" >&2; exit 1; }
+            kubectl -n "$NAMESPACE" create secret docker-registry ghcr-pull \
+              --docker-server=ghcr.io \
+              --docker-username="$GHCR_PULL_USERNAME" \
+              --docker-password="$GHCR_PULL_TOKEN" \
+              --dry-run=client -o yaml | kubectl apply -f -
+            echo "PULL_SECRET_NAME=ghcr-pull" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install or upgrade ingress-nginx
+        if: ${{ inputs.install_ingress }}
+        run: |
+          set -euo pipefail
+          helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx --force-update
+          helm repo update
+          helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+            --namespace ingress-nginx --create-namespace \
+            --version 4.15.1 \
+            -f kubernetes/ingress-nginx/values-kubeadm.yaml \
+            --wait --timeout 10m
+
+      - name: Deploy CloudCrate
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          RELEASE: ${{ inputs.release }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          DASHBOARD_HOST: ${{ inputs.dashboard_host }}
+          BASE_DOMAIN: ${{ inputs.environment_base_domain }}
+          SCHEME: ${{ inputs.environment_scheme }}
+          PORT: ${{ inputs.environment_port }}
+          CATALOG_REGISTRY: ${{ inputs.catalog_image_registry }}
+          POSTGRES_ENABLED: ${{ inputs.postgres_enabled }}
+          SECRET_NAME: ${{ env.SECRET_NAME }}
+          PULL_SECRET_NAME: ${{ env.PULL_SECRET_NAME }}
+        run: |
+          set -euo pipefail
+          image_prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          catalog_registry="${CATALOG_REGISTRY:-$image_prefix}"
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          pull_args=()
+          if [[ -n "${PULL_SECRET_NAME:-}" ]]; then
+            pull_args+=(--set "imagePullSecrets[0].name=$PULL_SECRET_NAME")
+          fi
+          helm upgrade --install "$RELEASE" helm/cloudcrate \
+            --namespace "$NAMESPACE" \
+            --set-string "secrets.existingSecret=$SECRET_NAME" \
+            --set "postgres.enabled=$POSTGRES_ENABLED" \
+            --set-string "config.environmentUrl.scheme=$SCHEME" \
+            --set-string "config.environmentUrl.baseDomain=$BASE_DOMAIN" \
+            --set-string "config.environmentUrl.port=$PORT" \
+            --set-string "ingress.host=$DASHBOARD_HOST" \
+            --set-string "config.catalog.imageRegistry=$catalog_registry" \
+            --set-string "config.build.commit=$GITHUB_SHA" \
+            --set-string "config.build.time=$build_time" \
+            --set-string "images.api.repository=$image_prefix/cloudcrate-api" \
+            --set-string "images.api.tag=$IMAGE_TAG" \
+            --set-string "images.worker.repository=$image_prefix/cloudcrate-worker" \
+            --set-string "images.worker.tag=$IMAGE_TAG" \
+            --set-string "images.dashboard.repository=$image_prefix/cloudcrate-dashboard" \
+            --set-string "images.dashboard.tag=$IMAGE_TAG" \
+            "${pull_args[@]}" \
+            --wait --timeout 10m
+
+      - name: Show deployment status
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          RELEASE: ${{ inputs.release }}
+          DASHBOARD_HOST: ${{ inputs.dashboard_host }}
+          SCHEME: ${{ inputs.environment_scheme }}
+          PORT: ${{ inputs.environment_port }}
+        run: |
+          set -euo pipefail
+          fullname="$RELEASE"
+          [[ "$fullname" == *cloudcrate* ]] || fullname="${RELEASE}-cloudcrate"
+          kubectl -n "$NAMESPACE" get deployments,statefulsets,pods,pvc,ingress
+          kubectl -n "$NAMESPACE" rollout status "deployment/${fullname}-api" --timeout=120s
+          kubectl -n "$NAMESPACE" rollout status "deployment/${fullname}-worker" --timeout=120s
+          kubectl -n "$NAMESPACE" rollout status "deployment/${fullname}-dashboard" --timeout=120s
+          if [[ "$SCHEME" == "http" && "$PORT" == "80" ]] || [[ "$SCHEME" == "https" && "$PORT" == "443" ]]; then
+            echo "Deployment complete. Dashboard: $SCHEME://$DASHBOARD_HOST"
+          else
+            echo "Deployment complete. Dashboard: $SCHEME://$DASHBOARD_HOST:$PORT"
+          fi

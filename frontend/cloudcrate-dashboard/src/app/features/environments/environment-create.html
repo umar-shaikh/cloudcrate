@@ -1,0 +1,273 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <a class="back-link" routerLink="/environments">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="m14 6-6 6 6 6"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        Back to environments
+      </a>
+      <span class="eyebrow">New environment</span>
+      <h1>Create an ephemeral environment</h1>
+      <p>
+        Choose a catalog application and lifetime. The worker provisions the namespace
+        asynchronously.
+      </p>
+    </div>
+  </header>
+
+  @if (loadError()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ loadError() }}</span>
+    </div>
+  }
+
+  @if (submitting()) {
+    <div class="alert alert-info" role="status">
+      <span class="alert-icon" aria-hidden="true">i</span>
+      <span>Submitting your environment request…</span>
+    </div>
+  }
+
+  @if (submitError()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ submitError() }}</span>
+    </div>
+  }
+
+  <div class="create-grid">
+    <section class="card form-card">
+      @if (loadingCatalogs()) {
+        <div class="form-loading" aria-label="Loading form">
+          <span class="skeleton skeleton-title"></span>
+          <span class="skeleton skeleton-row"></span>
+          <span class="skeleton skeleton-row"></span>
+          <span class="skeleton skeleton-row"></span>
+        </div>
+      } @else if (applications().length === 0) {
+        <div class="empty-state">
+          <strong>No applications available</strong>
+          <span
+            >The catalog is empty. Seed the catalog or check the API connection before creating an
+            environment.</span
+          >
+        </div>
+      } @else {
+        <form class="form-stack" [formGroup]="form" (ngSubmit)="submit()">
+          <div class="form-section">
+            <div class="form-section-heading">
+              <h2>Environment details</h2>
+              <p>Give the environment a reusable name and optional context.</p>
+            </div>
+
+            <label class="field">
+              <span class="field-label">Name <span class="required-mark">*</span></span>
+              <input
+                class="input"
+                [class.input-invalid]="form.controls.name.invalid && form.controls.name.touched"
+                type="text"
+                formControlName="name"
+                placeholder="feature-checkout"
+                autocomplete="off"
+              />
+              @if (form.controls.name.touched && form.controls.name.hasError('required')) {
+                <span class="field-error">Environment name is required.</span>
+              } @else if (form.controls.name.touched && form.controls.name.hasError('maxlength')) {
+                <span class="field-error">
+                  Environment name must be at most
+                  {{ limits()?.maxEnvironmentNameLength ?? 40 }} characters.
+                </span>
+              } @else {
+                <span class="field-hint">
+                  Maximum {{ limits()?.maxEnvironmentNameLength ?? 40 }} characters. Names can be
+                  reused after deletion completes.
+                </span>
+              }
+            </label>
+
+            <label class="field">
+              <span class="field-label">Description</span>
+              <textarea
+                class="input textarea"
+                [class.input-invalid]="
+                  form.controls.description.invalid && form.controls.description.touched
+                "
+                formControlName="description"
+                rows="3"
+                placeholder="What is this environment for?"
+              ></textarea>
+              <span class="field-hint">Optional, up to 500 characters.</span>
+            </label>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-heading">
+              <h2>Application and version</h2>
+              <p>Only catalog images can be deployed; arbitrary images are not accepted.</p>
+            </div>
+
+            <div class="form-row">
+              <label class="field">
+                <span class="field-label">Application <span class="required-mark">*</span></span>
+                <select
+                  class="input select"
+                  formControlName="applicationId"
+                  (change)="onApplicationChange($any($event.target).value)"
+                >
+                  @for (application of applications(); track application.id) {
+                    <option [value]="application.id">{{ application.name }}</option>
+                  }
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Version <span class="required-mark">*</span></span>
+                <select class="input select" formControlName="version">
+                  @for (version of selectedApplication()?.versions ?? []; track version.id) {
+                    <option [value]="version.version">
+                      {{ version.version }}{{ version.isDefault ? ' (default)' : '' }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-heading">
+              <h2>Lifetime</h2>
+              <p>Expired environments are marked expired and cleaned up automatically.</p>
+            </div>
+
+            <label class="field">
+              <span class="field-label"
+                >Lifetime in minutes <span class="required-mark">*</span></span
+              >
+              <input
+                class="input"
+                [class.input-invalid]="
+                  form.controls.lifetimeMinutes.invalid && form.controls.lifetimeMinutes.touched
+                "
+                type="number"
+                formControlName="lifetimeMinutes"
+                [min]="limits()?.minLifetimeMinutes ?? 15"
+                [max]="maxLifetimeMinutes()"
+                step="15"
+              />
+              @if (form.controls.lifetimeMinutes.touched && form.controls.lifetimeMinutes.invalid) {
+                <span class="field-error">
+                  Choose a lifetime between {{ limits()?.minLifetimeMinutes ?? 15 }} minutes and
+                  {{ limits()?.maxLifetimeDays ?? 7 }} days.
+                </span>
+              } @else {
+                <span class="field-hint">
+                  Minimum {{ limits()?.minLifetimeMinutes ?? 15 }} minutes, maximum
+                  {{ limits()?.maxLifetimeDays ?? 7 }} days. Default is
+                  {{ limits()?.defaultLifetimeMinutes ?? 60 }} minutes.
+                </span>
+              }
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <a class="button button-secondary" routerLink="/environments">Cancel</a>
+            <button class="button button-primary" type="submit" [disabled]="submitting()">
+              @if (submitting()) {
+                <span class="spinner" aria-hidden="true"></span>
+                Queueing…
+              } @else {
+                Create environment
+              }
+            </button>
+          </div>
+        </form>
+      }
+    </section>
+
+    <aside class="create-aside">
+      <section class="card preview-card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">Preview</span>
+            <h2>What will be provisioned</h2>
+          </div>
+        </div>
+
+        @if (selectedApplication(); as application) {
+          <div class="preview-app">
+            <div class="preview-app-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path
+                  d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                />
+                <path d="m4 7.5 8 4.5 8-4.5M12 12v9" stroke="currentColor" stroke-width="1.8" />
+              </svg>
+            </div>
+            <div>
+              <strong>{{ application.name }}</strong>
+              <span>Version {{ selectedVersion()?.version ?? '—' }}</span>
+            </div>
+          </div>
+          <p class="preview-description">{{ application.description }}</p>
+        } @else {
+          <p class="preview-description">Select an application to see its deployment details.</p>
+        }
+
+        @if (selectedVersion(); as version) {
+          <dl class="preview-list">
+            <div>
+              <dt>Image</dt>
+              <dd class="mono">{{ version.imageRepository }}:{{ version.imageTag }}</dd>
+            </div>
+            <div>
+              <dt>Port</dt>
+              <dd>{{ version.port }}</dd>
+            </div>
+            <div>
+              <dt>Replicas</dt>
+              <dd>{{ version.replicas }}</dd>
+            </div>
+            <div>
+              <dt>CPU</dt>
+              <dd>{{ version.cpuRequest }} request / {{ version.cpuLimit }} limit</dd>
+            </div>
+            <div>
+              <dt>Memory</dt>
+              <dd>{{ version.memoryRequest }} request / {{ version.memoryLimit }} limit</dd>
+            </div>
+            <div>
+              <dt>Health check</dt>
+              <dd class="mono">{{ version.healthPath }}</dd>
+            </div>
+          </dl>
+        }
+
+        <div class="preview-note">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7" />
+            <path
+              d="M12 10v6M12 7.5v.1"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>
+            Creation returns immediately. Provisioning, readiness checks and cleanup run in the
+            background worker.
+          </span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>

@@ -1,0 +1,212 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <span class="eyebrow">Catalog</span>
+      <h1>Application catalog</h1>
+      <p>Curated applications and deployable versions. Only catalog images can be provisioned.</p>
+    </div>
+    <div class="page-actions">
+      <button
+        class="button button-secondary"
+        type="button"
+        [disabled]="refreshing()"
+        (click)="load(false)"
+      >
+        @if (refreshing()) {
+          <span class="spinner spinner-dark" aria-hidden="true"></span>
+        }
+        Refresh
+      </button>
+      <a class="button button-primary" routerLink="/environments/new">
+        <svg class="button-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M12 5v14M5 12h14"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+        New environment
+      </a>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="catalog-list" aria-label="Loading application catalog">
+      @for (card of [1, 2]; track card) {
+        <div class="card card-skeleton">
+          <span class="skeleton skeleton-title"></span>
+          <span class="skeleton skeleton-line"></span>
+          <span class="skeleton skeleton-block"></span>
+        </div>
+      }
+    </div>
+  } @else if (applications().length === 0) {
+    <div class="card">
+      <div class="empty-state">
+        <strong>The catalog is empty</strong>
+        <span>No applications are seeded. Check the API catalog configuration and try again.</span>
+      </div>
+    </div>
+  } @else {
+    <div class="catalog-toolbar card">
+      <label class="field catalog-search">
+        <span class="field-label">Search catalog</span>
+        <span class="input-with-icon">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
+            <path
+              d="m16 16 4.5 4.5"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <input
+            class="input"
+            type="search"
+            placeholder="Filter by application, description or version"
+            [value]="query()"
+            (input)="query.set($any($event.target).value)"
+          />
+        </span>
+      </label>
+      <span class="catalog-count">
+        {{ filteredApplications().length }} of {{ applications().length }} applications
+      </span>
+    </div>
+
+    @if (filteredApplications().length === 0) {
+      <div class="card">
+        <div class="empty-state">
+          <strong>No catalog matches</strong>
+          <span>Try a different name, description or version.</span>
+          <button class="button button-secondary button-sm" type="button" (click)="query.set('')">
+            Clear search
+          </button>
+        </div>
+      </div>
+    } @else {
+      <div class="catalog-list">
+        @for (application of filteredApplications(); track application.id) {
+          <section class="card catalog-card">
+            <div class="catalog-head">
+              <div class="catalog-identity">
+                <span class="catalog-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                    />
+                    <path d="m4 7.5 8 4.5 8-4.5M12 12v9" stroke="currentColor" stroke-width="1.8" />
+                  </svg>
+                </span>
+                <div>
+                  <div class="catalog-title-row">
+                    <h2>{{ application.name }}</h2>
+                    <span class="id-chip mono">{{ application.id }}</span>
+                  </div>
+                  <p>{{ application.description }}</p>
+                  @if (application.repositoryUrl) {
+                    <a
+                      class="endpoint-link repo-link"
+                      [href]="application.repositoryUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ application.repositoryUrl }}
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M14 5h5v5M19 5l-8 8M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </a>
+                  }
+                </div>
+              </div>
+              <span class="version-count">
+                {{ application.versions.length }} version{{
+                  application.versions.length === 1 ? '' : 's'
+                }}
+              </span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table compact-table catalog-table">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>Image</th>
+                    <th>Resources</th>
+                    <th>Port / replicas</th>
+                    <th>Probes</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (version of application.versions; track version.id) {
+                    <tr>
+                      <td>
+                        <span class="version-label mono">{{ version.version }}</span>
+                        @if (version.isDefault) {
+                          <span class="default-chip">Default</span>
+                        }
+                      </td>
+                      <td class="mono version-image">
+                        {{ version.imageRepository }}:{{ version.imageTag }}
+                      </td>
+                      <td>
+                        <span
+                          >{{ version.cpuRequest }} / {{ version.memoryRequest }} requested</span
+                        >
+                        <span class="table-subtext"
+                          >{{ version.cpuLimit }} CPU · {{ version.memoryLimit }} memory limit</span
+                        >
+                      </td>
+                      <td>
+                        <span>Port {{ version.port }}</span>
+                        <span class="table-subtext"
+                          >{{ version.replicas }} replica{{
+                            version.replicas === 1 ? '' : 's'
+                          }}</span
+                        >
+                      </td>
+                      <td>
+                        <span class="mono">{{ version.healthPath }}</span>
+                        <span class="table-subtext mono">{{ version.readinessPath }}</span>
+                      </td>
+                      <td class="table-action">
+                        <a
+                          class="button button-primary button-xs"
+                          routerLink="/environments/new"
+                          [queryParams]="{
+                            applicationId: application.id,
+                            version: version.version,
+                          }"
+                        >
+                          Deploy
+                        </a>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      </div>
+    }
+  }
+</div>

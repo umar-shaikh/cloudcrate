@@ -1,0 +1,264 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <span class="eyebrow">Workspace</span>
+      <h1>Environments</h1>
+      <p>Track every ephemeral environment, its lifecycle state and its cleanup status.</p>
+    </div>
+    <div class="page-actions">
+      <button
+        class="button button-secondary"
+        type="button"
+        [disabled]="refreshing()"
+        (click)="load(false)"
+      >
+        @if (refreshing()) {
+          <span class="spinner spinner-dark" aria-hidden="true"></span>
+        }
+        Refresh
+      </button>
+      <a class="button button-primary" routerLink="/environments/new">
+        <svg class="button-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M12 5v14M5 12h14"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+        New environment
+      </a>
+    </div>
+  </header>
+
+  <section class="card filter-card">
+    <form class="filter-bar" (ngSubmit)="applyFilters()">
+      <label class="field filter-search">
+        <span class="field-label">Search</span>
+        <span class="input-with-icon">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
+            <path
+              d="m16 16 4.5 4.5"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <input
+            class="input"
+            type="search"
+            name="search"
+            placeholder="Search by environment name or namespace"
+            [ngModel]="search()"
+            (ngModelChange)="search.set($event)"
+          />
+        </span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Status</span>
+        <select
+          class="input select"
+          name="status"
+          [ngModel]="status()"
+          (ngModelChange)="onStatusChange($event)"
+        >
+          <option value="">All statuses</option>
+          @for (option of statusOptions; track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Application</span>
+        <select
+          class="input select"
+          name="applicationId"
+          [ngModel]="applicationId()"
+          (ngModelChange)="onApplicationChange($event)"
+        >
+          <option value="">All applications</option>
+          @for (application of applications(); track application.id) {
+            <option [value]="application.id">{{ application.name }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="filter-actions">
+        <button class="button button-primary" type="submit">Apply</button>
+        @if (hasFilters()) {
+          <button class="button button-ghost" type="button" (click)="resetFilters()">Clear</button>
+        }
+      </div>
+    </form>
+  </section>
+
+  @if (error()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  <section class="card table-card">
+    @if (loading()) {
+      <div class="table-loading" aria-label="Loading environments">
+        @for (row of [1, 2, 3, 4]; track row) {
+          <span class="skeleton skeleton-row"></span>
+        }
+      </div>
+    } @else if (environments().length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path
+              d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+            />
+            <path d="m4 7.5 8 4.5 8-4.5M12 12v9" stroke="currentColor" stroke-width="1.7" />
+          </svg>
+        </span>
+        @if (hasFilters()) {
+          <strong>No environments match these filters</strong>
+          <span>Try a different search term or clear the filters to see everything.</span>
+          <button class="button button-secondary button-sm" type="button" (click)="resetFilters()">
+            Clear filters
+          </button>
+        } @else {
+          <strong>No environments yet</strong>
+          <span>Create an isolated preview environment from the application catalog.</span>
+          <a class="button button-primary button-sm" routerLink="/environments/new"
+            >Create environment</a
+          >
+        }
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Environment</th>
+              <th>Application</th>
+              <th>Status</th>
+              <th>Expires</th>
+              <th>Endpoint</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (environment of environments(); track environment.id) {
+              <tr>
+                <td>
+                  <a class="table-primary-link" [routerLink]="['/environments', environment.id]">
+                    {{ environment.name }}
+                  </a>
+                  <span class="table-subtext mono">{{ environment.namespace }}</span>
+                </td>
+                <td>
+                  {{ environment.applicationName }}
+                  <span class="table-subtext">Version {{ environment.applicationVersion }}</span>
+                </td>
+                <td>
+                  <span [class]="'status-pill status-' + environment.status.toLowerCase()">
+                    {{ environment.status }}
+                  </span>
+                  @if (environment.lastError) {
+                    <span class="table-error" [title]="environment.lastError">
+                      {{ environment.lastErrorCategory | enumLabel }}
+                    </span>
+                  }
+                </td>
+                <td>
+                  @if (environment.deletedAt) {
+                    <span>Deleted</span>
+                    <span class="table-subtext">{{ environment.deletedAt | timeAgo }}</span>
+                  } @else if (environment.status === 'Expired') {
+                    <span>Expired</span>
+                    <span class="table-subtext">{{ environment.expiresAt | timeAgo }}</span>
+                  } @else {
+                    <span [title]="environment.expiresAt | date: 'medium'">{{
+                      environment.expiresAt | timeAgo
+                    }}</span>
+                    <span class="table-subtext">{{
+                      environment.expiresAt | date: 'MMM d, HH:mm'
+                    }}</span>
+                  }
+                </td>
+                <td>
+                  @if (environment.applicationUrl && environment.status === 'Ready') {
+                    <a
+                      class="endpoint-link"
+                      [href]="environment.applicationUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ environment.applicationUrl }}
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M14 5h5v5M19 5l-8 8M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </a>
+                  } @else if (environment.applicationUrl) {
+                    <span class="table-subtext">{{ environment.applicationUrl }}</span>
+                  } @else {
+                    <span class="table-subtext">Not available</span>
+                  }
+                </td>
+                <td class="table-action">
+                  <a
+                    class="button button-ghost button-xs"
+                    [routerLink]="['/environments', environment.id]"
+                  >
+                    Open
+                  </a>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (result(); as pageResult) {
+        <footer class="pagination">
+          <span class="pagination-summary">
+            Showing {{ (pageResult.page - 1) * pageResult.pageSize + 1 }}–{{
+              pageResult.page * pageResult.pageSize > pageResult.totalCount
+                ? pageResult.totalCount
+                : pageResult.page * pageResult.pageSize
+            }}
+            of {{ pageResult.totalCount }}
+          </span>
+          <div class="pagination-controls">
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              [disabled]="pageResult.page <= 1"
+              (click)="goToPage(pageResult.page - 1)"
+            >
+              Previous
+            </button>
+            <span class="pagination-page"
+              >Page {{ pageResult.page }} of {{ pageResult.totalPages || 1 }}</span
+            >
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              [disabled]="pageResult.page >= pageResult.totalPages"
+              (click)="goToPage(pageResult.page + 1)"
+            >
+              Next
+            </button>
+          </div>
+        </footer>
+      }
+    }
+  </section>
+</div>

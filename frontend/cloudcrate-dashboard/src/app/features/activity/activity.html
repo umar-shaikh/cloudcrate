@@ -1,0 +1,173 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <span class="eyebrow">Audit trail</span>
+      <h1>Activity</h1>
+      <p>
+        Every lifecycle request, worker transition, health change and cleanup outcome in one place.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button
+        class="button button-secondary"
+        type="button"
+        [disabled]="refreshing()"
+        (click)="load(false)"
+      >
+        @if (refreshing()) {
+          <span class="spinner spinner-dark" aria-hidden="true"></span>
+        }
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  <section class="card filter-card">
+    <form class="filter-bar activity-filter-bar">
+      <label class="field">
+        <span class="field-label">Event type</span>
+        <select
+          class="input select"
+          name="type"
+          [ngModel]="type()"
+          (ngModelChange)="onTypeChange($event)"
+        >
+          <option value="">All event types</option>
+          @for (option of types; track option) {
+            <option [value]="option">{{ option | enumLabel }}</option>
+          }
+        </select>
+      </label>
+
+      @if (environmentId()) {
+        <div class="active-filter">
+          <span class="field-label">Environment filter</span>
+          <span class="filter-chip">
+            {{ environmentName() ?? environmentId() }}
+            <button
+              class="filter-chip-close"
+              type="button"
+              aria-label="Clear environment filter"
+              (click)="clearEnvironmentFilter()"
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      }
+    </form>
+  </section>
+
+  @if (error()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  <section class="card table-card">
+    @if (loading()) {
+      <div class="table-loading" aria-label="Loading activity">
+        @for (row of [1, 2, 3, 4, 5]; track row) {
+          <span class="skeleton skeleton-row"></span>
+        }
+      </div>
+    } @else if (items().length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path
+              d="M3 12h4l2.2-5 4 10 2.4-5H21"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </span>
+        <strong>No activity found</strong>
+        <span>No lifecycle events match the current filters.</span>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table activity-table">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Environment</th>
+              <th>Event</th>
+              <th>Severity</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of items(); track item.id) {
+              <tr>
+                <td>
+                  <time [attr.datetime]="item.createdAt">{{ item.createdAt | timeAgo }}</time>
+                  <span class="table-subtext">{{ item.createdAt | date: 'MMM d, HH:mm:ss' }}</span>
+                </td>
+                <td>
+                  @if (item.environmentId) {
+                    <a
+                      class="table-primary-link"
+                      [routerLink]="['/environments', item.environmentId]"
+                    >
+                      {{ item.environmentName ?? 'Environment' }}
+                    </a>
+                  } @else {
+                    <span class="table-subtext">Platform</span>
+                  }
+                </td>
+                <td>
+                  <span class="event-type">{{ item.type | enumLabel }}</span>
+                </td>
+                <td>
+                  <span [class]="'severity-pill severity-' + item.severity.toLowerCase()">
+                    <span class="severity-dot" aria-hidden="true"></span>
+                    {{ item.severity }}
+                  </span>
+                </td>
+                <td class="activity-message">{{ item.message }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (result(); as pageResult) {
+        <footer class="pagination">
+          <span class="pagination-summary">
+            Showing {{ (pageResult.page - 1) * pageResult.pageSize + 1 }}–{{
+              pageResult.page * pageResult.pageSize > pageResult.totalCount
+                ? pageResult.totalCount
+                : pageResult.page * pageResult.pageSize
+            }}
+            of {{ pageResult.totalCount }}
+          </span>
+          <div class="pagination-controls">
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              [disabled]="pageResult.page <= 1"
+              (click)="goToPage(pageResult.page - 1)"
+            >
+              Previous
+            </button>
+            <span class="pagination-page"
+              >Page {{ pageResult.page }} of {{ pageResult.totalPages || 1 }}</span
+            >
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              [disabled]="pageResult.page >= pageResult.totalPages"
+              (click)="goToPage(pageResult.page + 1)"
+            >
+              Next
+            </button>
+          </div>
+        </footer>
+      }
+    }
+  </section>
+</div>

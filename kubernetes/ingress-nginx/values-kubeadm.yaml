@@ -1,0 +1,20 @@
+# ingress-nginx values for the single-node kubeadm cluster from Phase 8.
+# Install into the ingress-nginx namespace:
+#   helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+#     --namespace ingress-nginx --create-namespace \
+#     --version 4.15.1 -f kubernetes/ingress-nginx/values-kubeadm.yaml
+# hostNetwork binds the controller directly to the node's TCP 80/443, which are
+# already allowed by the Terraform NSG. No cloud LoadBalancer is required.
+controller:
+  replicaCount: 1
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  service:
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: 100m
+      memory: 90Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

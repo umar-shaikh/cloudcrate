@@ -1,0 +1,173 @@
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullPolicy: IfNotPresent
+imagePullSecrets: []
+
+images:
+  api:
+    repository: cloudcrate-api
+    tag: local
+  worker:
+    repository: cloudcrate-worker
+    tag: local
+  dashboard:
+    repository: cloudcrate-dashboard
+    tag: local
+  postgres:
+    repository: postgres
+    tag: "17-alpine"
+
+# The built-in defaults are development-only and unlock with the local
+# development key "cloudcrate-dev-key". For any shared or production cluster,
+# create an existing Secret and set secrets.existingSecret.
+secrets:
+  existingSecret: ""
+  # Optional complete connection string override. Required when
+  # postgres.enabled=false and the chart creates the Secret.
+  connectionString: ""
+  databasePassword: cloudcrate
+  operatorKeyHash: "pbkdf2-sha256$210000$2v8yq7ZfNSLgC1JiVxmbfA==$2hE8Sa+uRgNsGNUyCAkbyLZjcClnLhWQqqYpzNG4MsY="
+
+config:
+  aspnetCoreEnvironment: Production
+  dotnetEnvironment: Production
+  catalog:
+    imageRegistry: ghcr.io/your-org
+  environmentUrl:
+    scheme: http
+    baseDomain: 127.0.0.1.nip.io
+    port: 30080
+  kubernetes:
+    inCluster: true
+    ingressClassName: nginx
+    managedBy: cloudcrate
+    imagePullPolicy: IfNotPresent
+    requestTimeoutSeconds: 10
+    maxLogLines: 500
+  auth:
+    sessionMinutes: 480
+    cookieName: cloudcrate.session
+    # SameAsRequest works for local HTTP; set Always when ingress terminates TLS.
+    cookieSecurePolicy: SameAsRequest
+    loginPermitLimit: 5
+    loginWindowSeconds: 60
+  platform:
+    minLifetimeMinutes: 15
+    defaultLifetimeMinutes: 60
+    maxLifetimeDays: 7
+    maxEnvironmentNameLength: 40
+    defaultPageSize: 20
+    maxPageSize: 100
+  build:
+    commit: unknown
+    time: unknown
+  worker:
+    operationPollInterval: "00:00:03"
+    leaseDuration: "00:02:00"
+    maxOperationAttempts: 5
+    retryBaseDelay: "00:00:05"
+    retryMaxDelay: "00:05:00"
+    readinessTimeout: "00:05:00"
+    readinessPollInterval: "00:00:03"
+    cleanupTimeout: "00:05:00"
+    cleanupPollInterval: "00:00:03"
+    expirationPollInterval: "00:00:30"
+    expirationBatchSize: 50
+    reconciliationPollInterval: "00:01:00"
+    reconciliationBatchSize: 50
+
+rbac:
+  create: true
+  # Required only when rbac.create=false. Those ServiceAccounts must already
+  # exist and have the permissions described in docs/kubernetes.md.
+  apiServiceAccountName: ""
+  workerServiceAccountName: ""
+
+api:
+  replicas: 1
+  waitForDatabase:
+    enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  dataProtection:
+    enabled: true
+    size: 1Gi
+    storageClassName: ""
+  extraEnv: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 1
+  waitForDatabase:
+    enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  extraEnv: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+dashboard:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  extraEnv: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+postgres:
+  enabled: true
+  auth:
+    database: cloudcrate
+    username: cloudcrate
+  # postgres:17-alpine runs as UID/GID 70. Override if using another image.
+  podSecurityContext:
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+  persistence:
+    enabled: true
+    size: 1Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+ingress:
+  enabled: true
+  className: nginx
+  host: cloudcrate.127.0.0.1.nip.io
+  path: /
+  pathType: Prefix
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  tls: []
+
+commonLabels: {}
+commonAnnotations: {}

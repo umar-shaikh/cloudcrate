@@ -1,0 +1,56 @@
+---
+- name: Ensure Kubernetes addon manifest directory exists
+  ansible.builtin.file:
+    path: /etc/kubernetes/addons
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the pinned Calico manifest
+  ansible.builtin.get_url:
+    url: "{{ calico_manifest_url }}"
+    dest: "/etc/kubernetes/addons/calico-{{ calico_version }}.yaml"
+    checksum: "{{ calico_manifest_checksum }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Apply Calico networking and network policy
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - apply
+      - -f
+      - "/etc/kubernetes/addons/calico-{{ calico_version }}.yaml"
+  register: kubeadm_calico_apply
+  changed_when: "'created' in kubeadm_calico_apply.stdout or 'configured' in kubeadm_calico_apply.stdout"
+
+- name: Wait for the Calico node DaemonSet
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - --namespace
+      - kube-system
+      - rollout
+      - status
+      - daemonset/calico-node
+      - --timeout=300s
+  changed_when: false
+
+- name: Wait for the node to become Ready
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - wait
+      - --for=condition=Ready
+      - node
+      - --all
+      - --timeout=300s
+  changed_when: false

@@ -1,0 +1,178 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <span class="eyebrow">Platform</span>
+      <h1>System status</h1>
+      <p>Build information, configured limits and dependency reachability reported by the API.</p>
+    </div>
+    <div class="page-actions">
+      <button
+        class="button button-secondary"
+        type="button"
+        [disabled]="refreshing()"
+        (click)="load(false)"
+      >
+        @if (refreshing()) {
+          <span class="spinner spinner-dark" aria-hidden="true"></span>
+        }
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="alert alert-error" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="system-grid" aria-label="Loading system status">
+      <div class="card card-skeleton">
+        <span class="skeleton skeleton-title"></span>
+        <span class="skeleton skeleton-block"></span>
+      </div>
+      <div class="card card-skeleton">
+        <span class="skeleton skeleton-title"></span>
+        <span class="skeleton skeleton-block"></span>
+      </div>
+    </div>
+  } @else if (info(); as data) {
+    <div class="system-grid">
+      <section [class]="'card component-card ' + componentTone(data.components.database.status)">
+        <div class="component-head">
+          <div>
+            <span class="eyebrow">Dependency</span>
+            <h2>PostgreSQL</h2>
+          </div>
+          <span class="component-status">
+            <span class="component-dot" aria-hidden="true"></span>
+            {{ data.components.database.status }}
+          </span>
+        </div>
+        <p class="component-detail">
+          {{ data.components.database.detail ?? 'Database readiness probe succeeded.' }}
+        </p>
+        @if (data.components.database.latencyMs !== null) {
+          <span class="component-latency">{{ data.components.database.latencyMs }} ms latency</span>
+        }
+      </section>
+
+      <section [class]="'card component-card ' + componentTone(data.components.kubernetes.status)">
+        <div class="component-head">
+          <div>
+            <span class="eyebrow">Dependency</span>
+            <h2>Kubernetes API</h2>
+          </div>
+          <span class="component-status">
+            <span class="component-dot" aria-hidden="true"></span>
+            {{ data.components.kubernetes.status }}
+          </span>
+        </div>
+        <p class="component-detail">
+          @if (data.components.kubernetes.status === 'NotConfigured') {
+            Kubernetes integration is not configured in this environment.
+          } @else {
+            {{ data.components.kubernetes.detail ?? 'Kubernetes API probe succeeded.' }}
+          }
+        </p>
+        @if (data.components.kubernetes.latencyMs !== null) {
+          <span class="component-latency"
+            >{{ data.components.kubernetes.latencyMs }} ms latency</span
+          >
+        }
+      </section>
+    </div>
+
+    <div class="system-columns">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">Build</span>
+            <h2>Service information</h2>
+          </div>
+        </div>
+        <dl class="detail-list compact-detail-list">
+          <div>
+            <dt>Service</dt>
+            <dd class="mono">{{ data.service }}</dd>
+          </div>
+          <div>
+            <dt>Version</dt>
+            <dd class="mono">{{ data.version }}</dd>
+          </div>
+          <div>
+            <dt>Informational version</dt>
+            <dd class="mono">{{ data.informationalVersion }}</dd>
+          </div>
+          <div>
+            <dt>Commit</dt>
+            <dd class="mono">{{ data.commit }}</dd>
+          </div>
+          <div>
+            <dt>Build time</dt>
+            <dd>{{ data.buildTime }}</dd>
+          </div>
+          <div>
+            <dt>Environment</dt>
+            <dd>{{ data.environment | enumLabel }}</dd>
+          </div>
+          <div>
+            <dt>Server time</dt>
+            <dd>
+              {{ data.serverTimeUtc | date: 'medium' }}
+              <span class="detail-muted">{{ data.serverTimeUtc | timeAgo }}</span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">Policy</span>
+            <h2>Platform limits</h2>
+          </div>
+        </div>
+        <dl class="limit-grid">
+          <div>
+            <dt>Minimum lifetime</dt>
+            <dd>{{ data.limits.minLifetimeMinutes }} min</dd>
+          </div>
+          <div>
+            <dt>Default lifetime</dt>
+            <dd>{{ data.limits.defaultLifetimeMinutes }} min</dd>
+          </div>
+          <div>
+            <dt>Maximum lifetime</dt>
+            <dd>{{ data.limits.maxLifetimeDays }} days</dd>
+          </div>
+          <div>
+            <dt>Max environment name</dt>
+            <dd>{{ data.limits.maxEnvironmentNameLength }} characters</dd>
+          </div>
+          <div>
+            <dt>Max page size</dt>
+            <dd>{{ data.limits.maxPageSize }} records</dd>
+          </div>
+        </dl>
+        <p class="preview-note system-note">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7" />
+            <path
+              d="M12 10v6M12 7.5v.1"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>
+            Worker execution is not reported by this endpoint. Environment status and activity
+            timestamps reflect asynchronous worker progress.
+          </span>
+        </p>
+      </section>
+    </div>
+  }
+</div>

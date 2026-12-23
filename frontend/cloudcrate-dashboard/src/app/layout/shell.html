@@ -1,0 +1,274 @@
+<div class="app-frame">
+  <button
+    class="sidebar-scrim"
+    type="button"
+    aria-label="Close navigation"
+    [class.visible]="navOpen()"
+    (click)="closeNav()"
+  ></button>
+
+  <aside class="sidebar" [class.open]="navOpen()">
+    <a class="brand" routerLink="/dashboard" (click)="closeNav()" aria-label="CloudCrate overview">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path
+            d="M6 11.5 16 6l10 5.5v9L16 26 6 20.5v-9Z"
+            stroke="currentColor"
+            stroke-width="1.8"
+          />
+          <path d="m6 11.5 10 5.5 10-5.5M16 17v9" stroke="currentColor" stroke-width="1.8" />
+          <path d="M11 8.75 21 14.25" stroke="currentColor" stroke-width="1.8" opacity=".55" />
+        </svg>
+      </span>
+      <span class="brand-copy">
+        <span class="brand-name">CloudCrate</span>
+        <span class="brand-tagline">Ephemeral environments</span>
+      </span>
+    </a>
+
+    <nav class="primary-nav" aria-label="Primary navigation">
+      <span class="nav-section-label">Workspace</span>
+      @for (item of navItems; track item.path) {
+        <a
+          class="nav-link"
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+          ariaCurrentWhenActive="page"
+          (click)="closeNav()"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            @switch (item.icon) {
+              @case ('overview') {
+                <rect
+                  x="3"
+                  y="3"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="14"
+                  y="3"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="3"
+                  y="14"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="14"
+                  y="14"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+              }
+              @case ('environments') {
+                <path
+                  d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <path d="m4 7.5 8 4.5 8-4.5M12 12v9" stroke="currentColor" stroke-width="1.7" />
+              }
+              @case ('catalog') {
+                <rect
+                  x="3.5"
+                  y="3.5"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="13.5"
+                  y="3.5"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="3.5"
+                  y="13.5"
+                  width="7"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <path
+                  d="M17 13.5v7M13.5 17h7"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              }
+              @case ('activity') {
+                <path
+                  d="M3 12h4l2.2-5 4 10 2.4-5H21"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              }
+              @case ('system') {
+                <rect
+                  x="5"
+                  y="5"
+                  width="14"
+                  height="14"
+                  rx="2.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <rect
+                  x="9"
+                  y="9"
+                  width="6"
+                  height="6"
+                  rx="1"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <path
+                  d="M9 2.5V5M15 2.5V5M9 19v2.5M15 19v2.5M2.5 9H5M2.5 15H5M19 9h2.5M19 15h2.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              }
+            }
+          </svg>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="sidebar-note">
+        <span class="sidebar-note-dot" aria-hidden="true"></span>
+        <div>
+          <strong>Single-operator mode</strong>
+          <span>All cluster changes run through the worker.</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button
+          class="icon-button mobile-menu-button"
+          type="button"
+          aria-label="Open navigation"
+          [attr.aria-expanded]="navOpen()"
+          (click)="navOpen.set(true)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M4 7h16M4 12h16M4 17h16"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+        <div class="topbar-context">
+          <span class="topbar-eyebrow">Control plane</span>
+          <span class="topbar-title">CloudCrate console</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          class="icon-button theme-toggle"
+          type="button"
+          [attr.aria-label]="
+            theme.theme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+          "
+          [attr.title]="theme.theme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+          [attr.aria-pressed]="theme.theme() === 'light'"
+          (click)="theme.toggle()"
+        >
+          @if (theme.theme() === 'dark') {
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+              <path
+                d="M12 2.5v2.2M12 19.3v2.2M4.5 4.5l1.6 1.6M17.9 17.9l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.5 19.5l1.6-1.6M17.9 6.1l1.6-1.6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          } @else {
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+            </svg>
+          }
+        </button>
+        <span class="operator-chip">
+          <span class="operator-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.9" />
+              <path
+                d="M5 20c.8-4 3.4-6 7-6s6.2 2 7 6"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <span class="operator-copy">
+            <span class="operator-role">Operator</span>
+            <span class="operator-name">{{ auth.user() ?? 'operator' }}</span>
+          </span>
+        </span>
+        <button
+          class="button button-ghost button-sm"
+          type="button"
+          [disabled]="loggingOut()"
+          (click)="logout()"
+        >
+          {{ loggingOut() ? 'Signing out…' : 'Sign out' }}
+        </button>
+      </div>
+    </header>
+
+    @if (logoutError()) {
+      <div class="shell-alert" role="alert">
+        <div class="alert alert-error">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <span>{{ logoutError() }}</span>
+        </div>
+      </div>
+    }
+
+    <main class="content">
+      <router-outlet />
+    </main>
+  </div>
+</div>

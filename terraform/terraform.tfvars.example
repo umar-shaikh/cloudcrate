@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (git-ignored) and replace every placeholder.
+# Confirm region and VM size availability and current pricing before any apply.
+
+location = "REPLACE_WITH_AZURE_REGION"
+vm_size  = "REPLACE_WITH_AVAILABLE_STANDARD_VM_SIZE"
+
+# Public key only. Never place a private key in this file.
+ssh_public_key = "ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY operator@example"
+
+# Replace with the public IP of the machine that will administer the VM.
+admin_source_address_prefixes = ["REPLACE_WITH_YOUR_ADMIN_IP/32"]

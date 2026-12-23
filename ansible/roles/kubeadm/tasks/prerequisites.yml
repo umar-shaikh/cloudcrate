@@ -1,0 +1,69 @@
+---
+- name: Require a supported Ubuntu host
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Ubuntu"
+      - ansible_distribution_version is version("22.04", ">=")
+      - ansible_architecture in ["x86_64", "aarch64"]
+    fail_msg: "This role supports Ubuntu 22.04 or newer on x86_64 or aarch64."
+    success_msg: "Supported Ubuntu host detected."
+
+- name: Check for active swap
+  ansible.builtin.command:
+    argv:
+      - swapon
+      - --show
+      - --noheadings
+  register: kubeadm_swapon
+  changed_when: false
+
+- name: Disable active swap
+  ansible.builtin.command:
+    argv:
+      - swapoff
+      - --all
+  when: kubeadm_swapon.stdout | trim | length > 0
+
+- name: Disable swap in /etc/fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^\s*([^#\s]\S*\s+\S*\s+swap\s+.*)$'
+    replace: '# \1'
+
+- name: Persist required kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/cloudcrate-kubeadm.conf
+    content: |
+      overlay
+      br_netfilter
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Load required kernel modules
+  ansible.builtin.command:
+    argv:
+      - modprobe
+      - "{{ item }}"
+  loop:
+    - overlay
+    - br_netfilter
+  changed_when: false
+
+- name: Write Kubernetes sysctl settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-cloudcrate-kubernetes.conf
+    content: |
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+      net.ipv4.ip_forward = 1
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Apply sysctl settings
+  ansible.builtin.command:
+    argv:
+      - sysctl
+      - --system
+  changed_when: false

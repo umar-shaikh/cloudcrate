@@ -1,0 +1,22 @@
+# ingress-nginx values for the disposable Kind cluster (Kubernetes v1.34).
+# Install into the ingress-nginx namespace:
+#   helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+#     --namespace ingress-nginx --create-namespace \
+#     --version 4.15.1 -f kubernetes/ingress-nginx/values-kind.yaml
+# Requires the hostPort 30080 -> nodePort 30080 mapping in scripts/kind-up.sh.
+controller:
+  replicaCount: 1
+  service:
+    type: NodePort
+    nodePorts:
+      http: 30080
+      https: 30443
+  admissionWebhooks:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 90Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

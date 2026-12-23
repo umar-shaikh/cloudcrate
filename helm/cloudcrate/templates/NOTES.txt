@@ -1,0 +1,29 @@
+CloudCrate has been deployed in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Dashboard: http://{{ .Values.ingress.host }}{{ if eq (int .Values.config.environmentUrl.port) 80 }}{{ else }}:{{ .Values.config.environmentUrl.port }}{{ end }}
+{{- else }}
+Forward the dashboard service:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/dashboard 8080:8080
+{{- end }}
+
+The chart requires ingress-nginx (IngressClass {{ .Values.config.kubernetes.ingressClassName }}) for host-based dashboard and environment routing. Environment URLs are built as:
+  {{ .Values.config.environmentUrl.scheme }}://<environment-namespace>.{{ .Values.config.environmentUrl.baseDomain }}:{{ .Values.config.environmentUrl.port }}
+
+{{- if not .Values.secrets.existingSecret }}
+
+WARNING: development-only credentials from values.yaml are in use. For a shared
+or production cluster, provide secrets.existingSecret with the keys
+ConnectionStrings__Postgres, CloudCrate__Auth__OperatorKeyHash and
+POSTGRES_PASSWORD. The local development operator key is "cloudcrate-dev-key".
+{{- end }}
+
+{{- if and .Values.postgres.enabled .Values.postgres.persistence.enabled }}
+
+PostgreSQL uses a PersistentVolumeClaim. If the cluster has no default
+StorageClass, the StatefulSet will remain Pending until a provisioner or a
+matching PersistentVolume exists (or persistence is explicitly disabled).
+{{- end }}
+
+Check pods:
+  kubectl -n {{ .Release.Namespace }} get pods

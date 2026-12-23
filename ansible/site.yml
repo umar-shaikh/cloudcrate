@@ -1,0 +1,7 @@
+---
+- name: Install and verify the CloudCrate single-node Kubernetes cluster
+  hosts: control_plane
+  become: true
+  gather_facts: true
+  roles:
+    - role: kubeadm

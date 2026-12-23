@@ -1,0 +1,23 @@
+kubernetes_version: "1.34.0"
+kubernetes_package_version: "{{ kubernetes_version }}-1.1"
+kubernetes_apt_release: "v{{ kubernetes_version.split('.')[:2] | join('.') }}"
+kubernetes_packages:
+  - kubelet
+  - kubeadm
+  - kubectl
+
+containerd_package: containerd.io
+containerd_pause_image: registry.k8s.io/pause:3.10
+containerd_apt_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+
+cluster_name: cloudcrate
+pod_subnet: 10.244.0.0/16
+service_subnet: 10.96.0.0/16
+cluster_dns_domain: cluster.local
+kubernetes_api_server_host: "{{ ansible_host | default(inventory_hostname) }}"
+kubernetes_api_server_cert_sans: []
+kubernetes_admin_user: "{{ ansible_user | default('cloudcrate') }}"
+
+calico_version: "v3.33.1"
+calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/calico.yaml"
+calico_manifest_checksum: "sha256:3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"

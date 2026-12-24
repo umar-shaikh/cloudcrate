@@ -1,6 +1,6 @@
 # Azure Terraform Infrastructure
 
-> Status: configuration complete and validated locally. The configuration was applied for a temporary Azure test deployment that has since been destroyed. State and variable files remain local and git-ignored.
+> Status: configuration complete and validated locally. The configuration was applied for a temporary Azure test deployment that has since been destroyed. The `azurerm` remote backend is configured for the manual GitHub Actions provisioning workflow; local state/variable files remain git-ignored. No Azure resources are currently deployed.
 
 The configuration creates a small, single-VM Azure test environment for CloudCrate. It provisions only the base infrastructure needed before Ansible configures kubeadm and the cluster:
 
@@ -16,8 +16,9 @@ Terraform does not install Kubernetes, deploy CloudCrate, or create application 
 - Never run `terraform apply` or provision Azure resources without explicit user approval. Do not run subscription-backed `terraform plan` until an approved provisioning session.
 - Confirm region and VM size availability and current pricing immediately before any approved provisioning session.
 - Do not assume free-tier eligibility, SKU availability or any monthly cost.
-- Keep private SSH keys on the administrator machine. Only the public key is supplied to Terraform.
-- `.gitignore` excludes `.terraform/`, local state, plans and `*.tfvars`; do not force-add them.
+- Keep private SSH keys on the administrator machine. Only the public key is supplied to Terraform; the provisioning workflow writes its temporary key with `0600` permissions and discards it when the job ends.
+- `.gitignore` excludes `.terraform/`, local state, plans and `*.tfvars`; do not force-add them. With the configured remote backend, state is stored in an access-controlled Azure Storage container rather than in git.
+- The manual `Provision Azure cluster` workflow uses GitHub OIDC and the protected `azure-provision` environment. Do not add Azure client secrets or scheduled/push provisioning triggers.
 - Tear down immediately after the approved test session and verify the resource group and billable resources are gone.
 
 ## Required inputs
@@ -37,6 +38,33 @@ Terraform does not install Kubernetes, deploy CloudCrate, or create application 
 | `vnet_address_space` | No | VNet CIDR, default `["10.10.0.0/16"]` |
 | `subnet_address_prefixes` | No | Subnet CIDR, default `["10.10.1.0/24"]` |
 | `tags` | No | Additional Azure tags |
+
+## Remote state and manual GitHub OIDC provisioning
+
+`terraform/versions.tf` declares `backend "azurerm" {}` with no embedded storage names. The manual `Provision Azure cluster` workflow (`.github/workflows/azure-provision.yml`) supplies the backend settings at `terraform init` time and uses GitHub OIDC (`ARM_USE_OIDC=true`, `ARM_CLIENT_ID`/`ARM_TENANT_ID`/`ARM_SUBSCRIPTION_ID`, and forwarded `ARM_OIDC_REQUEST_TOKEN`/`ARM_OIDC_REQUEST_URL` from the job's `id-token: write` token request environment) so no Azure client secret is stored in GitHub.
+
+One-time setup before the first workflow run:
+
+1. Create a remote-state resource group, Storage account and container. Keep this separate from the short-lived CloudCrate resource group. State contains infrastructure metadata (not private keys), but it must still be access-controlled.
+2. Create an Azure app registration and grant its service principal:
+   - permission to create the test resource group, network and VM resources in the intended subscription (for example, tightly scoped Contributor or a custom role); and
+   - `Storage Blob Data Contributor` on the remote-state Storage account/container.
+3. Add a **federated credential** of type **GitHub Actions environment** named `azure-provision`. Its subject must be `repo:umar-shaikh/cloudcrate:environment:azure-provision`; because the job declares `environment: azure-provision`, the OIDC token uses the environment subject rather than a branch subject. Update the subject if the repository is renamed.
+4. Configure the protected `azure-provision` GitHub environment:
+   - Secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SSH_PRIVATE_KEY` (raw unencrypted OpenSSH private key; the workflow derives the matching public key and fails if the key is invalid).
+   - Environment or repository variables: `TF_STATE_RESOURCE_GROUP`, `TF_STATE_STORAGE_ACCOUNT`, `TF_STATE_CONTAINER`; optional `TF_STATE_KEY` (default `cloudcrate.tfstate`).
+   - Repository variable: optional `CLOUDRATE_PROVISION_RUNNER` (default `ubuntu-latest`); use repository scope so the job's `runs-on` can read it.
+   - If using `CLOUDRATE_PROVISION_RUNNER`, ensure the self-hosted runner has Bash, Python 3, OpenSSH client tools (`ssh-keygen`, `ssh-keyscan`, `scp`), `curl` and enough disk for Ansible/Terraform. The workflow installs Python, Terraform, kubectl and `ansible-core==2.20.1` via pinned setup actions.
+
+The workflow is manual-only (`workflow_dispatch`) and serialized with concurrency group `azure-provision`. It accepts `location`, `vm_size` and comma-separated `admin_source_address_prefixes` plus optional `name_prefix` and `admin_username`. Confirm availability and price before dispatch; no region or SKU defaults are supplied. It:
+
+1. Validates required secrets/variables and derives the SSH public key.
+2. Determines the runner's public IPv4 address and appends `<runner-ip>/32` to the supplied admin CIDRs for the Terraform NSG, which is required for the runner's SSH/kubectl verification.
+3. Runs `terraform fmt -recursive -check`, `terraform init` with `-backend-config` (Azure AD data-plane auth enabled with `use_azuread_auth=true`), `terraform validate`, `terraform plan` and `terraform apply` against remote state.
+4. Reads the `public_ip_address` and `resource_group_name` outputs, installs Ansible, scans the VM host key, writes temporary `0600` inventory and SSH key files, and runs `ansible-playbook -i "$ANSIBLE_INVENTORY" site.yml`.
+5. Copies the admin kubeconfig to a `0600` temporary file and verifies `kubectl get nodes`; it then discards temporary files and writes a summary without secrets.
+
+There is no destroy workflow. Teardown remains an explicit approved operation using `terraform destroy` with the same backend settings or resource-group deletion, followed by verification. Delete the remote-state blob only when the deployment is permanently finished. A GitHub-hosted provisioning runner's egress address is ephemeral, so later automatic deployment still needs a runner that can reach port 6443 (normally self-hosted) or an explicit NSG/CIDR plan.
 
 ## Local validation (no Azure access)
 
@@ -74,15 +102,26 @@ cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 
 ## Plan and apply (explicit approval required)
 
-Only after the user explicitly approves provisioning:
+Only after the user explicitly approves provisioning. The preferred path is dispatching the manual `Provision Azure cluster` workflow above. For a local CLI fallback, initialize the same remote backend explicitly:
 
 ```bash
 cd terraform
-terraform init -input=false
+export TF_STATE_RESOURCE_GROUP="<state-resource-group>"
+export TF_STATE_STORAGE_ACCOUNT="<state-storage-account>"
+export TF_STATE_CONTAINER="<state-container>"
+export TF_STATE_KEY="${TF_STATE_KEY:-cloudcrate.tfstate}"
+terraform init -input=false \
+  -backend-config="resource_group_name=$TF_STATE_RESOURCE_GROUP" \
+  -backend-config="storage_account_name=$TF_STATE_STORAGE_ACCOUNT" \
+  -backend-config="container_name=$TF_STATE_CONTAINER" \
+  -backend-config="key=$TF_STATE_KEY" \
+  -backend-config="use_azuread_auth=true"
 terraform plan -out=cloudcrate.tfplan
 terraform apply cloudcrate.tfplan
 terraform output
 ```
+
+Local CLI authentication must supply your own Azure credentials; do not use `-backend=false` for an apply with deployed infrastructure unless you intentionally accept local state. The workflow uses OIDC and does not store credentials.
 
 Useful outputs:
 
@@ -115,4 +154,4 @@ az resource list --resource-group "$RG" --output table
 az group delete --name "$RG" --yes --no-wait
 ```
 
-After verifying deletion, remove local Terraform state and plan files if the deployment is finished for good (`rm -f terraform/terraform.tfstate* terraform/cloudcrate.tfplan`). Offline validation and tests do not require Azure credentials.
+After verifying deletion, remove local plan files if finished (`rm -f terraform/cloudcrate.tfplan`). With remote state, destroy through the configured backend or delete the resource group and then remove the remote state blob when the deployment is permanently finished. Offline validation and tests do not require Azure credentials.

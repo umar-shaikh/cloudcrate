@@ -20,7 +20,7 @@ CloudCrate is a self-service portal for creating short-lived application environ
 - Local development with Docker Compose and disposable Kind clusters
 - Helm chart for in-cluster deployment
 - Terraform and Ansible definitions for a temporary single-node Azure cluster
-- GitHub Actions for CI, GHCR image publishing and automatic deployment once the cluster is provisioned
+- GitHub Actions for CI, GHCR image publishing, manual OIDC Azure provisioning with Ansible and automatic deployment once the cluster is provisioned
 
 ## Why this exists
 
@@ -172,31 +172,39 @@ To install CloudCrate itself into a Kind cluster with Helm, see [docs/kubernetes
 
 Do not provision cloud resources unless you actually intend to use them. The Terraform configuration requires `location`, `vm_size`, an SSH public key and administrator CIDRs, with no default region or SKU. Only HTTP and HTTPS are public; SSH and port 6443 are restricted to the administrator CIDRs.
 
-Provisioning is always manual; GitHub Actions never creates or destroys Azure resources. The sequence is:
+Provisioning is manual and approval-gated. The `Provision Azure cluster` workflow (`.github/workflows/azure-provision.yml`) is only started with `workflow_dispatch` under the protected `azure-provision` environment. It uses GitHub OIDC for short-lived Azure credentials, applies Terraform with remote state, then automatically runs the Ansible playbook and verifies the node. There is no Azure client secret, no push trigger and no destroy workflow. CI and the deployment workflow never create or modify Azure resources.
 
-1. Fill in `terraform/terraform.tfvars` and apply Terraform from `terraform/`.
-2. Configure the VM with the Ansible playbook in `ansible/` using `ansible/inventory.ini`.
-3. Confirm the cluster has a StorageClass/provisioner. `ingress-nginx` and the CloudCrate release can be installed by the deployment workflow, or manually using `kubernetes/ingress-nginx/values-kubeadm.yaml` and `helm/cloudcrate`.
-4. Configure the `azure-test` GitHub environment secrets: `KUBECONFIG_B64`, `CLOUDRATE_OPERATOR_KEY_HASH` and `CLOUDRATE_POSTGRES_PASSWORD` (or `CLOUDRATE_POSTGRES_CONNECTION_STRING` when using an external database). Add `GHCR_PULL_USERNAME` and `GHCR_PULL_TOKEN` if the GHCR packages are private.
-5. Configure repository variables:
-   - Required: `CLOUDRATE_DASHBOARD_HOST`, `CLOUDRATE_ENVIRONMENT_BASE_DOMAIN`.
+One-time prerequisites:
+
+1. Create an Azure Storage account/container for Terraform remote state and grant the OIDC identity access to the state container.
+2. Create an Azure app registration with a federated credential for this repository using **GitHub Actions environment** `azure-provision` (subject `repo:umar-shaikh/cloudcrate:environment:azure-provision`). Grant it permission to create the resource group and VM resources in the intended subscription (for example, tightly scoped Contributor or a custom role).
+3. In the `azure-provision` GitHub environment, set secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and `AZURE_SSH_PRIVATE_KEY` (an unencrypted OpenSSH private key; its public key is derived automatically). Set state variables `TF_STATE_RESOURCE_GROUP`, `TF_STATE_STORAGE_ACCOUNT`, `TF_STATE_CONTAINER` and optional `TF_STATE_KEY` (default `cloudcrate.tfstate`) on that environment or at repository scope. Set optional `CLOUDRATE_PROVISION_RUNNER` (default `ubuntu-latest`) as a repository variable so `runs-on` can read it. Keep required reviewers on the environment for approval gating.
+
+Then provision:
+
+1. Dispatch `Provision Azure cluster` with required `location`, `vm_size` and `admin_source_address_prefixes` inputs plus optional `name_prefix` and `admin_username`. Confirm availability and current cost first; there are no default region or SKU values.
+2. The workflow adds its runner egress `/32` to the SSH/Kubernetes API allow list for the session, writes the temporary SSH key/inventory with `0600` permissions, runs `terraform plan`/`apply`, then runs `ansible-playbook site.yml`, fetches the admin kubeconfig to verify `kubectl get nodes`, and discards the temporary copies when the job ends.
+3. Copy `/home/<admin-username>/.kube/config` from the VM to your workstation and configure the `azure-test` GitHub environment secrets: `KUBECONFIG_B64`, `CLOUDRATE_OPERATOR_KEY_HASH` and `CLOUDRATE_POSTGRES_PASSWORD` (or `CLOUDRATE_POSTGRES_CONNECTION_STRING` when using an external database). Add `GHCR_PULL_USERNAME` and `GHCR_PULL_TOKEN` if the GHCR packages are private. Confirm the cluster has a StorageClass/provisioner; `ingress-nginx` and the CloudCrate release are installed by the deployment workflow or manually.
+4. Configure repository variables:
+   - Required: `CLOUDRATE_DASHBOARD_HOST=cloudcrate.<public-ip>.nip.io`, `CLOUDRATE_ENVIRONMENT_BASE_DOMAIN=<public-ip>.nip.io`.
    - Automatic deployment: `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`.
-   - Runner: `CLOUDRATE_DEPLOY_RUNNER=self-hosted` by default. The runner needs network access to the Kubernetes API; this works best with a self-hosted runner on the cluster VM or another machine that can reach port 6443.
+   - Runner: `CLOUDRATE_DEPLOY_RUNNER=self-hosted` by default. The runner needs network access to the Kubernetes API; this works best with a self-hosted runner on the cluster VM or another machine that can reach port 6443. A provisioning runner's ephemeral egress address is not a substitute for a reachable deployment runner.
    - Optional: `CLOUDRATE_NAMESPACE`, `CLOUDRATE_RELEASE`, `CLOUDRATE_ENVIRONMENT_SCHEME`, `CLOUDRATE_ENVIRONMENT_PORT`, `CLOUDRATE_CATALOG_IMAGE_REGISTRY`.
-6. For unattended deployments, make sure the `azure-test` environment has no required reviewers. Keeping reviewers turns automatic runs into approval-gated runs.
+5. For unattended deployments, make sure the `azure-test` environment has no required reviewers. Keeping reviewers turns automatic runs into approval-gated runs.
 
 After that, a push to `main` runs CI, publishes images tagged `sha-<short-commit>`, and deploys that exact image tag to the existing cluster. If `CLOUDRATE_AUTO_DEPLOY_ENABLED` is unset or `false`, the deploy job is skipped. The same deployment can still be started manually with `workflow_dispatch`.
 
-When finished, delete the resource group and verify nothing remains before discarding any local Terraform state.
+When finished, delete the resource group with an approved Terraform destroy or Azure CLI teardown, verify nothing remains, and remove the remote state blob when the deployment is permanently finished. Local Terraform/Ansible commands remain available as a fallback in [docs/terraform.md](docs/terraform.md) and [docs/cluster.md](docs/cluster.md).
 
 Full steps and safety checks are in [docs/terraform.md](docs/terraform.md), [docs/cluster.md](docs/cluster.md), [docs/kubernetes.md](docs/kubernetes.md), and [docs/azure.md](docs/azure.md).
 
 ## CI and automatic deployment
 
-The repository keeps three GitHub Actions workflows:
+The repository keeps four GitHub Actions workflows:
 
 - **CI** (`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests and manual dispatch. It runs backend tests, dashboard tests/build/formatting, Helm/workflow/security checks, offline Terraform validation, Ansible syntax checking and image build checks without pushing. On a push to `main`, it then calls the image publishing workflow and, when `CLOUDRATE_AUTO_DEPLOY_ENABLED` is `true`, the deployment workflow.
 - **Publish images** (`.github/workflows/publish-images.yml`) builds `linux/amd64` images and pushes them to GHCR. It is called by CI after all checks pass on `main`, and still supports version tag pushes and manual dispatch. This includes `cloudcrate-api`, `cloudcrate-worker`, `cloudcrate-dashboard` and the versioned `cloudcrate-sample-app` images.
+- **Provision Azure cluster** (`.github/workflows/azure-provision.yml`) is manual-only under the protected `azure-provision` environment. It authenticates to Azure with GitHub OIDC, applies Terraform using remote state, then automatically runs the Ansible kubeadm playbook and verifies the node. It has no push trigger and does not destroy infrastructure.
 - **Deploy to existing cluster** (`.github/workflows/deploy.yml`) is called automatically after image publishing on `main` when automatic deployment is enabled, and can also be run manually with `workflow_dispatch`. It uses the `azure-test` environment, installs/upgrades `ingress-nginx` and deploys the Helm chart to an already-provisioned cluster. It never creates Azure resources, runs Terraform or uses Azure credentials.
 
 Image tag pushes publish versioned images but do not deploy automatically; automatic deployment only follows successful pushes to `main`. See [docs/ci-cd.md](docs/ci-cd.md) for variables, environment secrets, runner requirements and rollback details.
@@ -222,7 +230,7 @@ External actions are pinned to full commit SHAs, and the workflow policy is chec
 ├── monitoring/                  Reserved for a future monitoring stack
 ├── compose.yaml                 Local PostgreSQL, API, worker and dashboard stack
 ├── compose.kind.yaml            Kind kubeconfig overlay for the API and worker
-└── .github/workflows/           CI, image publishing and automatic deployment
+└── .github/workflows/           CI, image publishing, OIDC provisioning and automatic deployment
 ```
 
 ## Documentation
@@ -244,4 +252,4 @@ External actions are pinned to full commit SHAs, and the workflow policy is chec
 - TLS and cert-manager are not bundled. The examples use HTTP and `nip.io` hostnames.
 - Prometheus and Grafana are deferred. Health endpoints, Kubernetes probes, logs, `/api/info` and the activity log provide the current observability.
 - The Helm chart defaults contain a development operator key and password. Supply an existing Secret for any shared cluster.
-- Automatic deployment requires a manually provisioned Azure cluster that stays running, plus `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`; GitHub Actions never provisions or destroys Azure infrastructure.
+- Automatic deployment requires a provisioned Azure cluster that stays running, plus `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`. Provisioning is manual-only through the protected OIDC workflow; teardown remains a separate explicit operation.

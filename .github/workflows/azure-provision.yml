@@ -1,0 +1,230 @@
+name: Provision Azure cluster
+
+on:
+  workflow_dispatch:
+    inputs:
+      location:
+        description: Azure region for the test VM (confirm availability and cost first)
+        type: string
+        required: true
+      vm_size:
+        description: Azure Standard VM SKU for the single-node cluster
+        type: string
+        required: true
+      admin_source_address_prefixes:
+        description: Comma-separated CIDRs allowed to reach SSH and Kubernetes API 6443 (runner egress /32 is added automatically)
+        type: string
+        required: true
+      name_prefix:
+        description: Prefix for Azure resource names
+        type: string
+        default: cloudcrate
+      admin_username:
+        description: SSH administrator username on the Ubuntu VM
+        type: string
+        default: cloudcrate
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: azure-provision
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Terraform apply and Ansible kubeadm
+    runs-on: ${{ vars.CLOUDRATE_PROVISION_RUNNER || 'ubuntu-latest' }}
+    environment: azure-provision
+    timeout-minutes: 60
+    env:
+      TF_IN_AUTOMATION: "true"
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_location: ${{ inputs.location }}
+      TF_VAR_vm_size: ${{ inputs.vm_size }}
+      TF_VAR_name_prefix: ${{ inputs.name_prefix }}
+      TF_VAR_admin_username: ${{ inputs.admin_username }}
+      ANSIBLE_CONFIG: ${{ github.workspace }}/ansible/ansible.cfg
+      ANSIBLE_HOST_KEY_CHECKING: "true"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4
+        with:
+          version: v1.34.0
+
+      - name: Validate provisioning configuration
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SSH_PRIVATE_KEY: ${{ secrets.AZURE_SSH_PRIVATE_KEY }}
+          TF_STATE_RESOURCE_GROUP: ${{ vars.TF_STATE_RESOURCE_GROUP }}
+          TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+          TF_STATE_CONTAINER: ${{ vars.TF_STATE_CONTAINER }}
+          TF_STATE_KEY: ${{ vars.TF_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_SSH_PRIVATE_KEY TF_STATE_RESOURCE_GROUP TF_STATE_STORAGE_ACCOUNT TF_STATE_CONTAINER; do
+            [[ -n "${!name:-}" ]] || { echo "$name is required" >&2; exit 1; }
+          done
+          [[ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" && -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]] || {
+            echo "GitHub OIDC token request environment is unavailable" >&2
+            exit 1
+          }
+          {
+            echo "TF_STATE_KEY=${TF_STATE_KEY:-cloudcrate.tfstate}"
+            echo "ARM_OIDC_REQUEST_TOKEN=$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+            echo "ARM_OIDC_REQUEST_URL=$ACTIONS_ID_TOKEN_REQUEST_URL"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare SSH key and network access
+        env:
+          AZURE_SSH_PRIVATE_KEY: ${{ secrets.AZURE_SSH_PRIVATE_KEY }}
+          ADMIN_SOURCE_ADDRESS_PREFIXES: ${{ inputs.admin_source_address_prefixes }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$RUNNER_TEMP/provision"
+          umask 077
+          printf '%s\n' "$AZURE_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/provision/azure_key"
+          chmod 600 "$RUNNER_TEMP/provision/azure_key"
+          ssh-keygen -y -f "$RUNNER_TEMP/provision/azure_key" > "$RUNNER_TEMP/provision/azure_key.pub"
+          echo "AZURE_SSH_KEY_PATH=$RUNNER_TEMP/provision/azure_key" >> "$GITHUB_ENV"
+          echo "TF_VAR_ssh_public_key=$(cat "$RUNNER_TEMP/provision/azure_key.pub")" >> "$GITHUB_ENV"
+
+          runner_ip="$(curl -4fsS https://api.ipify.org)"
+          [[ "$runner_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Failed to determine runner public IPv4 address" >&2; exit 1; }
+          prefixes_json="$(python3 - "$ADMIN_SOURCE_ADDRESS_PREFIXES" "${runner_ip}/32" <<'PY'
+          import json
+          import sys
+
+          values = []
+          for raw in ",".join(sys.argv[1:]).split(","):
+              value = raw.strip()
+              if value and value not in values:
+                  values.append(value)
+          print(json.dumps(values))
+          PY
+          )"
+          echo "TF_VAR_admin_source_address_prefixes=$prefixes_json" >> "$GITHUB_ENV"
+          echo "Runner egress address ${runner_ip}/32 was added to the SSH and Kubernetes API allow list."
+
+      - name: Terraform format, init and validate
+        working-directory: terraform
+        env:
+          TF_STATE_RESOURCE_GROUP: ${{ vars.TF_STATE_RESOURCE_GROUP }}
+          TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+          TF_STATE_CONTAINER: ${{ vars.TF_STATE_CONTAINER }}
+        run: |
+          set -euo pipefail
+          terraform fmt -recursive -check
+          terraform init -input=false \
+            -backend-config="resource_group_name=$TF_STATE_RESOURCE_GROUP" \
+            -backend-config="storage_account_name=$TF_STATE_STORAGE_ACCOUNT" \
+            -backend-config="container_name=$TF_STATE_CONTAINER" \
+            -backend-config="key=$TF_STATE_KEY" \
+            -backend-config="use_azuread_auth=true"
+          terraform validate
+
+      - name: Terraform plan and apply
+        working-directory: terraform
+        run: |
+          set -euo pipefail
+          terraform plan -input=false -out="$RUNNER_TEMP/provision/cloudcrate.tfplan"
+          terraform apply -input=false "$RUNNER_TEMP/provision/cloudcrate.tfplan"
+
+      - name: Read Terraform outputs
+        id: outputs
+        working-directory: terraform
+        run: |
+          set -euo pipefail
+          public_ip="$(terraform output -raw public_ip_address)"
+          resource_group="$(terraform output -raw resource_group_name)"
+          [[ "$public_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Terraform returned an invalid public IP address" >&2; exit 1; }
+          echo "public_ip=$public_ip" >> "$GITHUB_OUTPUT"
+          echo "resource_group=$resource_group" >> "$GITHUB_OUTPUT"
+
+      - name: Install Ansible
+        run: python3 -m pip install ansible-core==2.20.1
+
+      - name: Prepare Ansible inventory
+        env:
+          PUBLIC_IP: ${{ steps.outputs.outputs.public_ip }}
+          ADMIN_USERNAME: ${{ inputs.admin_username }}
+        run: |
+          set -euo pipefail
+          known_hosts="$RUNNER_TEMP/provision/known_hosts"
+          for attempt in {1..30}; do
+            ssh-keyscan -T 10 -H "$PUBLIC_IP" > "$known_hosts" 2>/dev/null || true
+            [[ -s "$known_hosts" ]] && break
+            if [[ "$attempt" == "30" ]]; then
+              echo "SSH did not become reachable at $PUBLIC_IP" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          chmod 600 "$known_hosts"
+          inventory="$RUNNER_TEMP/provision/inventory.ini"
+          {
+            echo "[control_plane]"
+            echo "cloudcrate-vm ansible_host=$PUBLIC_IP ansible_user=$ADMIN_USERNAME ansible_ssh_private_key_file=$AZURE_SSH_KEY_PATH ansible_ssh_common_args='-o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes'"
+          } > "$inventory"
+          chmod 600 "$inventory"
+          echo "ANSIBLE_INVENTORY=$inventory" >> "$GITHUB_ENV"
+          echo "ANSIBLE_SSH_KNOWN_HOSTS=$known_hosts" >> "$GITHUB_ENV"
+
+      - name: Configure cluster with Ansible
+        working-directory: ansible
+        run: ansible-playbook -i "$ANSIBLE_INVENTORY" site.yml
+
+      - name: Fetch kubeconfig and verify cluster
+        env:
+          PUBLIC_IP: ${{ steps.outputs.outputs.public_ip }}
+          ADMIN_USERNAME: ${{ inputs.admin_username }}
+        run: |
+          set -euo pipefail
+          kubeconfig="$RUNNER_TEMP/provision/kubeconfig"
+          scp -i "$AZURE_SSH_KEY_PATH" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ANSIBLE_SSH_KNOWN_HOSTS" \
+            "$ADMIN_USERNAME@$PUBLIC_IP:/home/$ADMIN_USERNAME/.kube/config" "$kubeconfig"
+          chmod 600 "$kubeconfig"
+          KUBECONFIG="$kubeconfig" kubectl version --client
+          KUBECONFIG="$kubeconfig" kubectl get nodes
+
+      - name: Write provisioning summary
+        env:
+          RESOURCE_GROUP: ${{ steps.outputs.outputs.resource_group }}
+          PUBLIC_IP: ${{ steps.outputs.outputs.public_ip }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## CloudCrate Azure cluster provisioned"
+            echo ""
+            echo "- Resource group: \`$RESOURCE_GROUP\`"
+            echo "- VM public IP: \`$PUBLIC_IP\`"
+            echo "- Terraform and Ansible completed; the node was reachable with the fetched kubeconfig."
+            echo ""
+            echo "Next steps:"
+            echo "1. Copy the kubeconfig from \`/home/${{ inputs.admin_username }}/.kube/config\` on the VM and set the \`azure-test\` environment secret \`KUBECONFIG_B64\`."
+            echo "2. Set \`CLOUDRATE_DASHBOARD_HOST=cloudcrate.$PUBLIC_IP.nip.io\` and \`CLOUDRATE_ENVIRONMENT_BASE_DOMAIN=$PUBLIC_IP.nip.io\`."
+            echo "3. Set \`CLOUDRATE_AUTO_DEPLOY_ENABLED=true\` to enable automatic deployment on pushes to \`main\`."
+          } >> "$GITHUB_STEP_SUMMARY"

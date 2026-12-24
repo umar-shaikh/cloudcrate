@@ -26,7 +26,7 @@
 
 ## Implemented hardening summary
 
-- **Supply chain:** all GitHub Actions pinned to full commit SHAs; `verify-ci.sh` and `verify-security.sh` enforce pinning; no `pull_request_target`; explicit least-privilege permissions; no Azure provisioning in workflows.
+- **Supply chain:** all GitHub Actions pinned to full commit SHAs; `verify-ci.sh` and `verify-security.sh` enforce pinning; no `pull_request_target`; explicit least-privilege permissions. CI and deployment workflows do not provision Azure; a manual-only protected provisioning workflow later added in ADR-018 uses GitHub OIDC without stored Azure client secrets.
 - **Authentication:** PBKDF2-SHA256 operator key hash required at startup; per-client-IP login rate limit; `HttpOnly`, `SameSite=Strict` cookie; configurable `SecurePolicy`; forwarded headers limited to one hop.
 - **Kubernetes:** API read-only ClusterRole; worker-only mutations with ownership checks; restricted Pod Security labels; non-root/read-only containers; dropped capabilities; `RuntimeDefault` seccomp; no service-account token in environment pods; quota/limit range; default-deny egress with DNS-only allowance.
 - **Edge:** nginx-unprivileged dashboard; strict CSP without `unsafe-inline` scripts; frame/MIME/referrer headers; only `/api/` proxied to the API.

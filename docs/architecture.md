@@ -47,8 +47,8 @@
 
 - Terraform creates one resource group, VNet/subnet, NSG, static Standard public IP, NIC and Ubuntu 24.04 LTS VM with SSH-key-only authentication. It does not install Kubernetes or CloudCrate.
 - Region and VM SKU are required variables with no defaults. SSH (22) and the Kubernetes API (6443) are restricted to administrator CIDRs; HTTP (80) and HTTPS (443) are open for dashboard and environment ingress.
-- Terraform state, plans and variable files remain git-ignored, and only public SSH keys are supplied. The VM is single-node and short-lived, with teardown verification documented in [terraform.md](terraform.md).
-- Ansible configures containerd, pinned kubelet/kubeadm/kubectl, the single control plane, admin kubeconfigs, Calico and verification over SSH. The API server certificate includes the public IP, while SSH and port 6443 remain restricted by the NSG. The Helm chart and ingress-nginx values were used for the temporary Azure test deployment; the resource group was deleted afterward.
+- Terraform state, plans and variable files remain git-ignored, and only public SSH keys are supplied. State is stored in an access-controlled `azurerm` remote backend for the manual provisioning workflow. The VM is single-node and short-lived, with teardown verification documented in [terraform.md](terraform.md).
+- Ansible configures containerd, pinned kubelet/kubeadm/kubectl, the single control plane, admin kubeconfigs, Calico and verification over SSH; the provisioning workflow invokes it immediately after Terraform apply. The API server certificate includes the public IP, while SSH and port 6443 remain restricted by the NSG. The Helm chart and ingress-nginx values were used for the temporary Azure test deployment; the resource group was deleted afterward.
 
 ## Kubernetes cluster topology
 
@@ -70,7 +70,7 @@
 - GitHub Actions CI (`ci.yml`) validates backend unit/PostgreSQL integration tests, frontend tests/build/formatting, Helm rendering and workflow policy, offline Terraform validation/tests, Ansible syntax and Buildx image builds without pushing.
 - Image publishing (`publish-images.yml`) is called by CI after all `main` checks pass, and also runs on `v*.*.*` tags or manual dispatch. It pushes API, worker and dashboard images to GHCR using branch/tag/SHA/`latest` tags and `linux/amd64` builds with `GITHUB_TOKEN` package permission.
 - Deployment (`deploy.yml`) is called by CI after image publishing on `main` when repository variable `CLOUDRATE_AUTO_DEPLOY_ENABLED=true`, and remains available through manual `workflow_dispatch` under the protected `azure-test` environment. It resolves the `sha-<short>` image tag and deployment settings from inputs or repository variables, decodes a kubeconfig Secret, creates/updates the namespace and application Secret, optionally installs ingress-nginx and runs `helm upgrade --install` against an existing cluster. It contains no Terraform or Azure provisioning steps.
-- Azure infrastructure is provisioned and destroyed manually with Terraform/Ansible, never by GitHub Actions. Automatic push deployment is disabled unless the repository variable is enabled and requires a reachable runner (self-hosted by default), environment secrets and repository configuration.
+- Azure provisioning (`azure-provision.yml`) is manual-only under the protected `azure-provision` environment: GitHub OIDC supplies short-lived Azure credentials, Terraform applies against a remote state backend, and Ansible runs automatically afterwards to configure kubeadm and verify the node. There is no push-triggered provisioning or destroy workflow; teardown remains an explicit separate operation. Automatic push deployment is disabled unless `CLOUDRATE_AUTO_DEPLOY_ENABLED=true` and requires a reachable runner (self-hosted by default), environment secrets and repository configuration.
 
 ## Security hardening
 

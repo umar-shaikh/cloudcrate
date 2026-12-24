@@ -82,7 +82,7 @@ def find_step(job: dict, marker: str) -> dict:
     raise AssertionError
 
 
-expected = {"ci.yml", "publish-images.yml", "deploy.yml"}
+expected = {"ci.yml", "publish-images.yml", "deploy.yml", "azure-provision.yml"}
 actual = {path.name for path in workflows_dir.glob("*.yml")}
 if actual != expected:
     fail(f"expected workflows {sorted(expected)}, found {sorted(actual)}")
@@ -346,6 +346,77 @@ for required_reference in (
 for forbidden in ("terraform ", "az login", "az vm", "az group"):
     if forbidden in deploy_text:
         fail(f"deploy.yml must not provision Azure resources ({forbidden!r})")
+
+# Provision workflow
+provision = load("azure-provision.yml")
+provision_triggers = trigger(provision)
+if set(provision_triggers) != {"workflow_dispatch"}:
+    fail("azure-provision.yml must be manual workflow_dispatch only")
+if provision.get("permissions") != {"contents": "read", "id-token": "write"}:
+    fail("azure-provision.yml permissions must be contents: read and id-token: write")
+if provision.get("concurrency", {}).get("group") != "azure-provision":
+    fail("azure-provision.yml must serialize provisioning runs")
+provision_jobs = jobs(provision)
+if set(provision_jobs) != {"provision"}:
+    fail(f"azure-provision.yml jobs are {sorted(provision_jobs)}, expected only provision")
+provision_job = provision_jobs["provision"]
+if provision_job.get("environment") != "azure-provision":
+    fail("azure-provision.yml must use the protected azure-provision environment")
+if "vars.CLOUDRATE_PROVISION_RUNNER" not in str(provision_job.get("runs-on", "")):
+    fail("azure-provision.yml must select its runner from CLOUDRATE_PROVISION_RUNNER")
+provision_uses = step_uses(provision_job)
+for action in ("setup-python", "setup-terraform", "setup-kubectl"):
+    if not any(action in use for use in provision_uses):
+        fail(f"azure-provision.yml must use {action}")
+provision_text = run_text(provision_job)
+for expected_text in (
+    "TF_VAR_ssh_public_key",
+    "TF_VAR_admin_source_address_prefixes",
+    "terraform init -input=false",
+    "-backend-config=",
+    "terraform validate",
+    "terraform apply -input=false",
+    "terraform output -raw public_ip_address",
+    "ansible-core==2.20.1",
+    "ssh-keyscan",
+    "ansible-playbook -i \"$ANSIBLE_INVENTORY\" site.yml",
+    "KUBECONFIG=\"$kubeconfig\" kubectl get nodes",
+):
+    if expected_text not in provision_text:
+        fail(f"azure-provision.yml is missing {expected_text!r}")
+provision_raw = (workflows_dir / "azure-provision.yml").read_text()
+for required_reference in (
+    "ARM_USE_OIDC: \"true\"",
+    "ARM_CLIENT_ID:",
+    "ARM_TENANT_ID:",
+    "ARM_SUBSCRIPTION_ID:",
+    "ARM_OIDC_REQUEST_TOKEN",
+    "ARM_OIDC_REQUEST_URL",
+    "secrets.AZURE_CLIENT_ID",
+    "secrets.AZURE_TENANT_ID",
+    "secrets.AZURE_SUBSCRIPTION_ID",
+    "secrets.AZURE_SSH_PRIVATE_KEY",
+    "vars.TF_STATE_RESOURCE_GROUP",
+    "vars.TF_STATE_STORAGE_ACCOUNT",
+    "vars.TF_STATE_CONTAINER",
+    "vars.CLOUDRATE_PROVISION_RUNNER",
+    "environment: azure-provision",
+):
+    if required_reference not in provision_raw:
+        fail(f"azure-provision.yml is missing {required_reference!r}")
+for forbidden in ("azure/login", "AZURE_CLIENT_SECRET", "ARM_CLIENT_SECRET", "client-secret", "az login", "az vm", "az group", "az storage", "pull_request"):
+    if forbidden in provision_raw:
+        fail(f"azure-provision.yml must use GitHub OIDC without {forbidden!r}")
+provision_step_names = [step.get("name", "") for step in steps(provision_job)]
+try:
+    terraform_apply_index = provision_step_names.index("Terraform plan and apply")
+    ansible_index = provision_step_names.index("Configure cluster with Ansible")
+except ValueError as exc:
+    fail(f"azure-provision.yml is missing an ordered Terraform/Ansible step: {exc}")
+if terraform_apply_index >= ansible_index:
+    fail("azure-provision.yml must run Ansible after Terraform apply")
+if 'backend "azurerm" {}' not in (root / "terraform" / "versions.tf").read_text():
+    fail("terraform/versions.tf must configure the azurerm remote state backend for CI provisioning")
 
 print("Workflow policy and shell syntax checks passed.")
 PY

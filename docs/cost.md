@@ -15,7 +15,7 @@ No SKU or monthly cost is assumed in this document. Before any approved provisio
 
 ## Terraform status
 
-The Azure Terraform configuration lives in `terraform/`, with the operating guide in [terraform.md](terraform.md). A temporary test deployment was provisioned and later destroyed. Always verify the resource group and tagged resources are gone after teardown.
+The Azure Terraform configuration lives in `terraform/`, with the operating guide in [terraform.md](terraform.md). A manual-only GitHub OIDC workflow can apply Terraform and run Ansible after explicit approval, using remote state in Azure Storage. A temporary test deployment was provisioned and later destroyed. Always verify the resource group and tagged resources are gone after teardown.
 
 ## Teardown verification
 
@@ -34,4 +34,4 @@ az resource list --tag project=CloudCrate \
   --output table
 ```
 
-If the resource group still exists, inspect `az resource list --resource-group "$RG" --output table` and complete deletion with `az group delete --name "$RG" --yes --no-wait`. Remove the local Terraform state and plan files only after deletion is verified and the deployment is finished.
+If the resource group still exists, inspect `az resource list --resource-group "$RG" --output table` and complete deletion with `az group delete --name "$RG" --yes --no-wait`. Initialize the remote backend first for Terraform destroy as described in [terraform.md](terraform.md); remove the remote state blob and any local plan files only after deletion is verified and the deployment is finished.

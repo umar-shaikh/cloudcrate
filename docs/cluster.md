@@ -1,6 +1,6 @@
 # Kubernetes Cluster Installation (Ansible + kubeadm)
 
-> Status: playbook and role complete. They were used to configure the temporary Azure test VM into a single-node kubeadm cluster, and that VM was destroyed afterward.
+> Status: playbook and role complete. They were used to configure the temporary Azure test VM into a single-node kubeadm cluster, and that VM was destroyed afterward. The manual `Provision Azure cluster` workflow now runs this playbook automatically after Terraform apply; local invocation remains available for manual/fallback operations.
 
 ## Scope
 
@@ -21,10 +21,10 @@ The role does not install ingress-nginx, CloudCrate, monitoring or TLS/cert-mana
 
 ## Prerequisites
 
-- Terraform has been applied only after explicit approval, producing an Ubuntu 24.04 VM and public IP.
-- Your SSH public key was configured in Terraform; the matching private key is available locally and is never committed.
-- The NSG allows SSH (22) and Kubernetes API (6443) only from your administrator CIDR, and 80/443 for ingress-nginx/CloudCrate.
-- `ansible` is installed (verified by `./scripts/verify-env.sh`).
+- Terraform has been applied only after explicit approval, producing an Ubuntu 24.04 VM and public IP. The recommended path is the manual `Provision Azure cluster` workflow (`.github/workflows/azure-provision.yml`), which applies Terraform and then automatically runs this playbook with a temporary inventory and SSH key; see [ci-cd.md](ci-cd.md) and [terraform.md](terraform.md).
+- Your SSH public key was configured in Terraform; the matching private key is available locally (or in the `azure-provision` environment secret for the workflow) and is never committed.
+- The NSG allows SSH (22) and Kubernetes API (6443) only from your administrator CIDR, and 80/443 for ingress-nginx/CloudCrate. The provisioning workflow temporarily appends its runner egress `/32` while it runs.
+- `ansible` is installed (verified by `./scripts/verify-env.sh`) for local runs.
 - You can SSH to the VM as the configured admin user (default `cloudcrate`).
 
 ## Configure the inventory
@@ -49,6 +49,8 @@ ansible-playbook -i inventory.example.ini --syntax-check site.yml
 For a stronger local check without touching a VM, render `roles/kubeadm/templates/kubeadm-config.yaml.j2` and run it through a matching `kubeadm config validate --config <file>` binary.
 
 ## Run against the approved VM
+
+For the provisioning workflow this step is automatic after Terraform `apply`: the workflow writes a temporary `0600` inventory from the Terraform public IP, scans the host key, and runs the command below. For a local manual run:
 
 ```bash
 ansible-playbook site.yml
